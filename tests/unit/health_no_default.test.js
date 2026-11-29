@@ -28,6 +28,7 @@ globalThis.fetch = async (input, options) => {
   assert.ok(url.startsWith('http://127.0.0.1:'), url);
   return realFetch(input, options);
 };
+const { default: config } = await import('../../dist/src/config.js');
 const { startHttpServer } = await import('../../dist/src/server/httpServer.js');
 const { listRemoteBudgetFiles } = await import('../../dist/src/lib/remoteBudgetFiles.js');
 const server = await startHttpServer({}, 0, '/http', {}, [], 'fixture', '', {}, 'test', '127.0.0.1');
@@ -37,6 +38,8 @@ try {
   async function health() {
     const response = await realFetch(url);
     const body = await response.json();
+    assert.equal(body.initializationError, null);
+    assert.doesNotMatch(JSON.stringify(body), /untrusted upstream detail|actual\.test|fixture/);
     return [response.status, body.status, body.initialized, body.reason];
   }
   for (const expectedReason of ['invalid-password', 'unknown', undefined]) {
@@ -58,6 +61,11 @@ try {
   assert.deepEqual(await listRemoteBudgetFiles(), []);
   assert.equal(logins, before + 1, 'the health-only negative cache cannot deny an ACL lookup');
   assert.equal(lists, 1);
+  now += 60_001;
+  config.ACTUAL_PASSWORD = '';
+  const counts = [logins, lists];
+  assert.deepEqual(await health(), [503, 'not-initialized', false, 'invalid-password']);
+  assert.deepEqual([logins, lists], counts, 'an empty password makes zero upstream requests');
 } finally {
   Date.now = realNow;
   globalThis.fetch = realFetch;
