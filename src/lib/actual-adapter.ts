@@ -320,8 +320,12 @@ function getActiveBudgetConfig(): BudgetConfig {
     // Count permitted files before removing encrypted or configured rows. Another
     // owner's share must not become the default just because it is the only usable file.
     const allowed = new Set(store.allowedBudgets);
-    const permitted = discovered.filter(file => allowed.has(file.syncId));
-    if (permitted.length === 1 && selectable.length === 1) return selectable[0];
+    const permitted = new Set(discovered.filter(file => allowed.has(file.syncId)).map(file => file.syncId));
+    const first = selectable[0];
+    // Multiple names for one file still describe a single target. Aliases pointing at
+    // different servers require an explicit selection even when the Sync ID matches.
+    if (permitted.size === 1 && first && permitted.has(first.syncId) &&
+        selectable.every(entry => entry.syncId === first.syncId && entry.serverUrl === first.serverUrl)) return first;
     // The default sentinel preserves connection-free listing. The live ACL refuses its use.
     return getDefaultBudget();
   }

@@ -27,14 +27,26 @@ function isFileRow(row: unknown): boolean {
   return !('groupId' in row) || row.groupId === null || typeof row.groupId === 'string';
 }
 
-async function serviceToken(signal: AbortSignal): Promise<string> {
-  if (cachedToken && cachedToken.expires > Date.now()) return cachedToken.value;
+let loginInFlight: Promise<string> | undefined;
+
+async function fetchServiceToken(): Promise<string> {
   if (!config.ACTUAL_PASSWORD) throw failure('invalid-password');
   const login = { serverUrl: config.ACTUAL_SERVER_URL, password: config.ACTUAL_PASSWORD };
-  const value = await loginOverFetch(login, signal);
-  signal.throwIfAborted();
-  cachedToken = { value, expires: Date.now() + TOKEN_TTL_MS };
-  return value;
+  // The shared login owns its deadline. A file listing can time out independently.
+  const controller = new AbortController();
+  try {
+    const value = await withOpTimeout(() => loginOverFetch(login, controller.signal), 'Actual service login');
+    cachedToken = { value, expires: Date.now() + TOKEN_TTL_MS };
+    return value;
+  } finally {
+    controller.abort();
+  }
+}
+
+async function serviceToken(): Promise<string> {
+  if (cachedToken && cachedToken.expires > Date.now()) return cachedToken.value;
+  loginInFlight ??= fetchServiceToken().finally(() => { loginInFlight = undefined; });
+  return loginInFlight;
 }
 
 // Only health reads negative results. ACL file listing must be able to retry independently.
@@ -42,9 +54,8 @@ let healthFailure: { reason: string; expires: number } | undefined;
 let healthInFlight: Promise<string | undefined> | undefined;
 
 async function checkLogin(): Promise<string | undefined> {
-  const controller = new AbortController();
   try {
-    await withOpTimeout(() => serviceToken(controller.signal), 'Actual login probe');
+    await serviceToken();
     healthFailure = undefined;
     return undefined;
   } catch (err) {
@@ -52,8 +63,6 @@ async function checkLogin(): Promise<string | undefined> {
     const reason = SAFE_REASONS.has(code) ? code : 'unknown';
     healthFailure = { reason, expires: Date.now() + TOKEN_TTL_MS };
     return reason;
-  } finally {
-    controller.abort();
   }
 }
 
@@ -79,7 +88,8 @@ async function requestFiles(): Promise<unknown[]> {
   try {
     return await withOpTimeout(async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const token = await serviceToken(signal);
+        const token = await serviceToken();
+        signal.throwIfAborted();
         const response = await fetch(url, {
           headers: { 'X-ACTUAL-TOKEN': token }, redirect: 'manual', signal,
         });

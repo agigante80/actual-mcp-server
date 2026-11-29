@@ -14,11 +14,13 @@ delete process.env.ACTUAL_BUDGET_SYNC_ID;
 const realFetch = globalThis.fetch;
 const realNow = Date.now;
 let now = realNow(), logins = 0, lists = 0, error = 'invalid-password';
+let loginBarrier;
 Date.now = () => now;
 globalThis.fetch = async (input, options) => {
   const url = String(input);
   if (url === 'https://actual.test/account/login') {
     logins++;
+    if (loginBarrier) await loginBarrier.promise;
     return Response.json(error ? { status: 'error', reason: error } : { status: 'ok', data: { token: 'fixture' } });
   }
   if (url === 'https://actual.test/sync/list-user-files') {
@@ -30,7 +32,7 @@ globalThis.fetch = async (input, options) => {
 };
 const { default: config } = await import('../../dist/src/config.js');
 const { startHttpServer } = await import('../../dist/src/server/httpServer.js');
-const { listRemoteBudgetFiles } = await import('../../dist/src/lib/remoteBudgetFiles.js');
+const { listRemoteBudgetFiles, probeActualLogin } = await import('../../dist/src/lib/remoteBudgetFiles.js');
 const server = await startHttpServer({}, 0, '/http', {}, [], 'fixture', '', {}, 'test', '127.0.0.1');
 try {
   if (!server.listener.listening) await once(server.listener, 'listening');
@@ -61,6 +63,32 @@ try {
   assert.deepEqual(await listRemoteBudgetFiles(), []);
   assert.equal(logins, before + 1, 'the health-only negative cache cannot deny an ACL lookup');
   assert.equal(lists, 1);
+  now += 60_001;
+  const cold = [logins, lists];
+  loginBarrier = Promise.withResolvers();
+  const probe = probeActualLogin();
+  const listing = listRemoteBudgetFiles();
+  await new Promise(resolve => setImmediate(resolve));
+  loginBarrier.resolve();
+  assert.deepEqual(await Promise.all([probe, listing]), [undefined, []]);
+  assert.deepEqual([logins, lists], [cold[0] + 1, cold[1] + 1], 'cold health and ACL requests share one login');
+  now += 60_001;
+  // An ACL caller can exhaust its own deadline while a health login is still in flight.
+  const beforeTimeout = [logins, lists];
+  loginBarrier = Promise.withResolvers();
+  const pendingProbe = probeActualLogin();
+  const usualTimeout = config.ACTUAL_OP_TIMEOUT_MS;
+  config.ACTUAL_OP_TIMEOUT_MS = 20;
+  try {
+    await assert.rejects(listRemoteBudgetFiles(), err => err.code === 'timeout');
+  } finally {
+    config.ACTUAL_OP_TIMEOUT_MS = usualTimeout;
+    loginBarrier.resolve();
+  }
+  assert.equal(await pendingProbe, undefined);
+  assert.deepEqual([logins, lists], [beforeTimeout[0] + 1, beforeTimeout[1]]);
+  assert.deepEqual(await listRemoteBudgetFiles(), []);
+  assert.deepEqual([logins, lists], [beforeTimeout[0] + 1, beforeTimeout[1] + 1]);
   now += 60_001;
   config.ACTUAL_PASSWORD = '';
   const counts = [logins, lists];

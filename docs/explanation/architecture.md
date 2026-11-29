@@ -528,8 +528,10 @@ the Zod default. The README carries only a short summary of the common variables
 # Actual Budget connection
 ACTUAL_SERVER_URL=http://localhost:5006
 ACTUAL_PASSWORD=your_password
-ACTUAL_BUDGET_SYNC_ID=your_sync_id
+ACTUAL_BUDGET_SYNC_ID=your_sync_id    # Required for stdio and for HTTP without OIDC budget discovery
 ```
+
+HTTP deployments with `AUTH_PROVIDER=oidc`, `AUTH_BUDGET_ACL_SOURCE=actual` and `AUTH_BUDGET_DISCOVERY=true` may omit the Sync ID. Actual supplies each user’s granted budgets.
 
 #### Server Configuration
 
@@ -611,7 +613,7 @@ Validated by a Zod schema in `src/config.ts`. The snippet below is illustrative,
 export const configSchema = z.object({
   ACTUAL_SERVER_URL: z.string().url(),
   ACTUAL_PASSWORD: z.string().min(1),
-  ACTUAL_BUDGET_SYNC_ID: z.string().min(1),
+  ACTUAL_BUDGET_SYNC_ID: z.string().optional(), // src/config.ts requires a nonempty value outside discovery
   MCP_BRIDGE_DATA_DIR: z.string().default('./actual-data'),
   MCP_BRIDGE_PORT: z.string().default('3600'),
   MCP_TRANSPORT_MODE: z.enum(['--http']).default('--http'),
@@ -739,7 +741,7 @@ DEFAULT_CONCURRENCY_LIMIT = 5   // max simultaneous API calls
 
 ### Monitoring
 
-- **Health Endpoint**: `/health` returns `{"status":"ok","initialized":true}` plus pool counts (never session ids)
+- `/health` reports initialization and aggregate pool counts. With no default Sync ID, a successful service login returns HTTP 200 with `status: "ok"` and `initialized: true`. A failed login returns HTTP 503 with `status: "not-initialized"`, `initialized: false` and a fixed reason code. The probe leaves open budgets alone. Its 60-second failure cache is private to health.
 - **Metrics Endpoint**: `/metrics` exposes Prometheus metrics
 - **Structured Logging**: Winston with daily rotation
 
