@@ -16,7 +16,9 @@
 // #851: twelve more rules a loosening edit would otherwise pass: eight keys false or absent,
 // version and auto_approvals.overrides absent, chat.auto_reply present and false (on by
 // default), reviews.review_info true or absent (scripts/check-coderabbit-applied.mjs reads
-// that block). Pin list last reconciled with forge-kit-review 0.11.0. Whether the app
+// that block). #854: reviews.auto_review.auto_incremental_review present and false (on by
+// default, it reviews every push; ADR 0002 allows one outside round). Pin list last
+// reconciled with forge-kit-review 0.12.0 (coderabbit-config-version: 7). Whether the app
 // APPLIED the file is a separate check: scripts/check-coderabbit-applied.mjs, per pull request.
 //
 // Run: node tests/unit/coderabbit_config.test.js
@@ -155,6 +157,11 @@ export function checkConfig(cfg) {
   }
   // The vendor default is ON, so dropping the line turns replies on: present and false.
   if (cfg?.chat?.auto_reply !== false) fail('chat.auto_reply must be false');
+  // #854: same shape. The vendor default is ON, which reviews every push again; ADR 0002
+  // allows one outside round per pull request, so dropping the line must fail too.
+  if (cfg?.reviews?.auto_review?.auto_incremental_review !== false) {
+    fail('reviews.auto_review.auto_incremental_review must be false');
+  }
   // check-coderabbit-applied.mjs reads the Review info block this key switches off.
   const [hasInfo, info] = lookup(cfg, 'reviews.review_info');
   if (hasInfo && info !== true) fail('reviews.review_info must be true or absent');
@@ -282,6 +289,11 @@ refuses('chat.auto_reply removed (vendor default is on)', (c) => { delete c.chat
   'coderabbit config: chat.auto_reply must be false');
 refuses('chat.auto_reply true', (c) => { c.chat.auto_reply = true; },
   'coderabbit config: chat.auto_reply must be false');
+refuses('auto_incremental_review removed (vendor default is on)',
+  (c) => { delete c.reviews.auto_review.auto_incremental_review; },
+  'coderabbit config: reviews.auto_review.auto_incremental_review must be false');
+refuses('auto_incremental_review true', (c) => { c.reviews.auto_review.auto_incremental_review = true; },
+  'coderabbit config: reviews.auto_review.auto_incremental_review must be false');
 refuses('a version key', (c) => { c.version = 2; }, 'coderabbit config: version must be absent');
 refuses('version set to null', (c) => { c.version = null; }, 'coderabbit config: version must be absent');
 refuses('an override entry', (c) => { c.reviews.auto_approvals.overrides = [{ enabled: false }]; },
