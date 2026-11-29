@@ -30,6 +30,9 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # One outside round per pull request (ADR 0002): no automatic review of each later
+    # push. The vendor default is true; a `@coderabbitai review` comment still runs one.
+    auto_incremental_review: false
     # Outside pull requests target develop. The default branch (main) only moves in
     # a release and is always in scope for the app; nothing is opened against it.
     base_branches:
