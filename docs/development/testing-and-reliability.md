@@ -158,7 +158,7 @@ bash scripts/acl-e2e.sh --keep   # leave the containers up for debugging
 node scripts/acl-e2e-verify.mjs  # re-run the scenarios against a kept environment
 ```
 
-The discovery phase (`scripts/acl-e2e-discovery.mjs`) shares a disposable Household
+The discovery phase runs `scripts/acl-e2e-discovery.mjs` in separate processes with and without a default Sync ID. Each run shares a disposable Household
 file between two MCP sessions. It also encrypts a separate file, checks the
 upload and grant against Actual, and counts SDK downloads while the grantee lists
 the locked file and the other user attempts to select it.
@@ -313,6 +313,10 @@ This paragraph is load bearing: `tests/unit/dual_transport_gate.test.js` anchors
 | `schema_date_calendar.test.js` | `CommonSchemas.date` refuses an impossible calendar day with one issue and keeps the shape message for a malformed string; the ten legacy transaction tools, the legacy schedule tools and the compact `manage_transactions`, `summarize_transactions` and `manage_schedules` refuse it at the right path (#745) |
 | `contributor_docs.test.js` | `AGENTS.md`, `CONTRIBUTING.md`, the PR template, `SUPPORT.md` and `CODE_OF_CONDUCT.md` name only real `npm run` scripts and link only TRACKED paths; the PR template stays at or under 40 lines (#609); `AGENTS.md` exists, is not ignored and stays at or under 150 lines and has the "Docs to update with a change" section with a linked document in every row (#697); every `.github/instructions/*.instructions.md` defers to `AGENTS.md` and never cites the local-only `CLAUDE.md` (#496) |
 | `budget_discovery_encrypted.test.js` | Granted locked files, typed refusals before download, keyed file switching, and isolation between OIDC users (#690) |
+| `config_discovery_no_default.test.js` | Optional Sync ID configuration and static-mode regressions |
+| `no_default_budget_selection.test.js` | OIDC session admission, permitted selection and reads with pooling on and off |
+| `health_no_default.test.js` | Live HTTP health, login cache expiry and independent ACL file listing |
+| `no_default_entrypoint.test.js` | Packaged stdio and connection-test diagnostics against a counting login fixture |
 | `budget_discovery_selection.test.js` | OIDC discovery starting budgets, saved choices, encrypted files, duplicate Sync IDs across servers and the SDK download target with pooling off (#689) |
 | `oidc_bearer_middleware.test.js` | `src/auth/bearer.ts`, which replaced the `mcp-auth` package (#634), answers exactly as mcp-auth 0.2.0 did: every response captured from that version (`tests/unit/fixtures/mcp-auth-0.2.0-golden.json`, 30 middleware and 35 metadata cases) is replayed and compared on status, auth and CORS headers and body; plus the two deliberate departures (no console write, a pre-set `req.auth` replaced) |
 | `toolsets.test.js` | #483: toolset partition, preset, `MCP_TOOLS`, strict `MCP_READ_ONLY`, the hard-coded `WRITE_CAPABLE` set guarded by the adapter call graph, the import-allowlist side-effect scan (#533), the single-dispatch check widened to `.call(`, `.apply(`, `.bind(`, bracket and `Reflect.apply` spellings plus a reviewed `getTool(` reader list (#533), the chat preset reference guard, hide-and-refuse dispatch, fail-closed before `initialize()` |

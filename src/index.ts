@@ -151,6 +151,23 @@ export {};
     });
   }
 
+  const { default: config } = await import('./config.js');
+  if (argsEarly.includes('--stdio') && !config.ACTUAL_BUDGET_SYNC_ID) {
+    process.stderr.write('ACTUAL_BUDGET_SYNC_ID is required for stdio.\n');
+    process.exit(1);
+  }
+  // A no-default connection test needs only the service login.
+  if (argsEarly.includes('--test-actual-connection') && !config.ACTUAL_BUDGET_SYNC_ID && !argsEarly.includes('--stdio')) {
+    const { probeActualLogin } = await import('./lib/remoteBudgetFiles.js');
+    const reason = await probeActualLogin();
+    if (reason) {
+      process.stderr.write(`Actual login failed: ${reason}\n`);
+      process.exit(1);
+    }
+    process.stdout.write('Actual login succeeded.\n');
+    process.exit(0);
+  }
+
   // Enable verbose debug output when --debug is passed
   if (argsEarly.includes('--debug')) {
     // enable "debug" package logs (many libs use this)

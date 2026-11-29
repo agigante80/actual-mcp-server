@@ -441,6 +441,8 @@ every other operation is. A `MCP_STATIC_TOKENS` principal (#572) is restricted t
 
 #### Discovery of permitted files
 
+In HTTP discovery without a default Sync ID, an unselected session can list permitted files and switch. Data operations require a resolved budget. Numbered entries confer no access by themselves. The unauthenticated health endpoint reports the aggregate service login outcome. Its cached failures are private to health probes and cannot deny a user a fresh ACL lookup.
+
 Use Actual Server 26.7.0 or newer for multi-user discovery. This includes
 the fixes in [26.6.0](https://github.com/advisories/GHSA-cq9c-6w48-qmfg)
 and [26.7.0](https://github.com/actualbudget/actual/security/advisories/GHSA-23vm-ffgg-qvjr).

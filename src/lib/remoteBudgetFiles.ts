@@ -27,6 +27,44 @@ function isFileRow(row: unknown): boolean {
   return !('groupId' in row) || row.groupId === null || typeof row.groupId === 'string';
 }
 
+async function serviceToken(signal: AbortSignal): Promise<string> {
+  if (cachedToken && cachedToken.expires > Date.now()) return cachedToken.value;
+  if (!config.ACTUAL_PASSWORD) throw failure('invalid-password');
+  const login = { serverUrl: config.ACTUAL_SERVER_URL, password: config.ACTUAL_PASSWORD };
+  const value = await loginOverFetch(login, signal);
+  signal.throwIfAborted();
+  cachedToken = { value, expires: Date.now() + TOKEN_TTL_MS };
+  return value;
+}
+
+// Only health reads negative results. ACL file listing must be able to retry independently.
+let healthFailure: { reason: string; expires: number } | undefined;
+let healthInFlight: Promise<string | undefined> | undefined;
+
+async function checkLogin(): Promise<string | undefined> {
+  const controller = new AbortController();
+  try {
+    await withOpTimeout(() => serviceToken(controller.signal), 'Actual login probe');
+    healthFailure = undefined;
+    return undefined;
+  } catch (err) {
+    const code = safeReason(err);
+    const reason = SAFE_REASONS.has(code) ? code : 'unknown';
+    healthFailure = { reason, expires: Date.now() + TOKEN_TTL_MS };
+    return reason;
+  } finally {
+    controller.abort();
+  }
+}
+
+/** No SDK calls: checking health must never load or close a session's budget. */
+export async function probeActualLogin(): Promise<string | undefined> {
+  if (cachedToken && cachedToken.expires > Date.now()) return undefined;
+  if (healthFailure && healthFailure.expires > Date.now()) return healthFailure.reason;
+  healthInFlight ??= checkLogin().finally(() => { healthInFlight = undefined; });
+  return healthInFlight;
+}
+
 async function requestFiles(): Promise<unknown[]> {
   if (!config.ACTUAL_PASSWORD) {
     cachedToken = undefined;
@@ -41,13 +79,9 @@ async function requestFiles(): Promise<unknown[]> {
   try {
     return await withOpTimeout(async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (!cachedToken || cachedToken.expires <= Date.now()) {
-          const value = await loginOverFetch(login, signal);
-          signal.throwIfAborted();
-          cachedToken = { value, expires: Date.now() + TOKEN_TTL_MS };
-        }
+        const token = await serviceToken(signal);
         const response = await fetch(url, {
-          headers: { 'X-ACTUAL-TOKEN': cachedToken.value }, redirect: 'manual', signal,
+          headers: { 'X-ACTUAL-TOKEN': token }, redirect: 'manual', signal,
         });
         signal.throwIfAborted();
         if (response.status === 401 && attempt === 0) {

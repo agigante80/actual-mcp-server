@@ -15,6 +15,7 @@ import { SERVER_NAME } from '../lib/mcp-version.js';
 import { createModuleLogger } from '../lib/loggerFactory.js';
 import { getLocalIp } from '../utils.js';
 import actualToolsManager from '../actualToolsManager.js';
+import { probeActualLogin } from '../lib/remoteBudgetFiles.js';
 import { getConnectionState, connectToActualForSession, shutdownActualForSession, shutdownActual, admitSession, releaseAdmission, isConnectionPoolEnabled } from '../actualConnection.js';
 import { connectionPool, type EvictionReason } from '../lib/ActualConnectionPool.js';
 import { clearSessionBudgetState, setSessionLivenessCheck, initialBudgetForSession, pinSessionBudget, isConfiguredBudget, isSelectableBudget, getBudgetRegistry, awaitWritesIdle } from '../lib/actual-adapter.js';
@@ -767,7 +768,7 @@ export async function startHttpServer(
                 // another server), not on the default one.
                 const budget = initialBudgetForSession(sid);
                 const discovery = requestContext.getStore()?.discoveredBudgets !== undefined && config.AUTH_BUDGET_DISCOVERY;
-                const selectable = !discovery || isSelectableBudget(budget);
+                const selectable = budget && (!discovery || isSelectableBudget(budget));
                 let opened = false;
                 if (selectable) {
                   try {
@@ -788,7 +789,7 @@ export async function startHttpServer(
                 }
                 recordSessionOwner(sid, sessionOwner);
                 transports.set(sid, transport);
-                if (discovery && opened) {
+                if (discovery && opened && budget) {
                   pinSessionBudget(sid, budget);
                   // Audit record of an automatic start: the Sync ID and where the choice came from,
                   // never the file name (a discovered file is named by its owner).
@@ -1187,12 +1188,17 @@ export async function startHttpServer(
   // /health is unauthenticated, so it reports counts only. Session ids are bearer
   // material for the transport and must never appear here; getConnectionState
   // returns the pool's aggregate figures without the per-session list.
-  app.get('/health', (_req, res) => {
+  app.get('/health', async (_req, res) => {
     const state = getConnectionState();
     const poolStats = state.connectionPool || null;
-    res.json({ 
-      status: state.initialized ? 'ok' : 'not-initialized', 
-      ...state, 
+    const reason = config.ACTUAL_BUDGET_SYNC_ID ? undefined : await probeActualLogin();
+    const initialized = config.ACTUAL_BUDGET_SYNC_ID ? state.initialized : !reason;
+    res.status(reason ? 503 : 200).json({
+      ...state,
+      initializationError: config.ACTUAL_BUDGET_SYNC_ID ? state.initializationError : null,
+      initialized,
+      status: initialized ? 'ok' : 'not-initialized',
+      ...(reason && { reason }),
       transport: 'streamable-http', 
       activeSessions: transports.size,
       connectionPool: poolStats

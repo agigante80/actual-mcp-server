@@ -79,6 +79,8 @@ grep '^MCP_SSE_AUTHORIZATION=' .env
 
 The last line prints the Bearer token your client sends. It never overwrites a value you set, except a token that is missing, duplicated or shorter than 32 characters, so it is safe to run again.
 
+HTTP deployments using OIDC, Actual-derived permissions and budget discovery can omit the default Sync ID. See the [shared-budget guide](docs/guides/multiple-budgets.md#discover-shared-budgets).
+
 **2. Fill in `.env`:** `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_SYNC_ID` (Actual: Settings, Show advanced settings, Sync ID) and `ACTUAL_SERVER_URL`. The URL is read inside the container, where `localhost` is the container itself: use your Actual server's LAN address or domain, or `http://host.docker.internal:5006` when Actual runs on the Docker host.
 
 **3. Start the server** from the same directory:
@@ -257,7 +259,7 @@ None yet: the server offers tools and prompts only.
 |----------|----------|-------------|
 | `ACTUAL_SERVER_URL` | Yes | URL of your Actual Budget server, as seen from where the MCP server runs. Inside a container `localhost` is the container itself: use the host's address, the container name on a shared Docker network, or `http://host.docker.internal:5006` |
 | `ACTUAL_PASSWORD` | Yes | Login password for your Actual Budget **server** (not the budget encryption password) |
-| `ACTUAL_BUDGET_SYNC_ID` | Yes | Budget Sync ID from Actual (Settings then Sync ID) |
+| `ACTUAL_BUDGET_SYNC_ID` | Except HTTP OIDC discovery | Budget Sync ID from Actual (Settings then Sync ID) |
 | `ACTUAL_BUDGET_PASSWORD` | No | Encryption password for an end-to-end encrypted budget |
 | `MCP_BRIDGE_PORT` | No | Port the MCP server listens on |
 | `MCP_SSE_AUTHORIZATION` | No | Static Bearer token clients must send (the raw token, not `Bearer ...`); highly recommended in production |

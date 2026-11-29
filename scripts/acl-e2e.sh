@@ -356,7 +356,8 @@ info "Running the ACL scenarios (positive AND negative)"
 if node "$ROOT/scripts/acl-e2e-verify.mjs" "$OUT"; then
   echo ""
   info "Checking shared and encrypted files through OIDC MCP sessions"
-  node "$ROOT/scripts/acl-e2e-discovery.mjs" "$OUT"
+  node "$ROOT/scripts/acl-e2e-discovery.mjs" "$OUT" default
+  node "$ROOT/scripts/acl-e2e-discovery.mjs" "$OUT" no-default
   echo "ACL E2E: all scenarios passed."
 else
   die "ACL scenarios FAILED"
