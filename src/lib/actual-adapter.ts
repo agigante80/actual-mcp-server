@@ -85,7 +85,7 @@ import {
   assertMonthInRange, diffMonthRows, isFlagOn, matchingCheckEntries, monthCategoryRows, readReply, readUntilSettled, templateCheckMessage,
   type BudgetChange,
 } from './actual-adapter/budget-templates.js';
-import { ConflictRefusal, FeatureDisabledRefusal, LockedRefusal, NotFoundRefusal, OutOfRangeRefusal, UpstreamReportedError, constraintErrorMsg, errorLogFields, isPreflightRefusal } from './errors.js';
+import { ConflictRefusal, FeatureDisabledRefusal, LockedRefusal, NoDefaultBudgetRefusal, NotFoundRefusal, OutOfRangeRefusal, UpstreamReportedError, constraintErrorMsg, errorLogFields, isPreflightRefusal } from './errors.js';
 
 // #800: every raw WRITE binding refuses to run once its operation was abandoned after the write
 // timeout (see opTimeout.ts). One chokepoint at the binding, so no tool or adapter call site
@@ -139,7 +139,8 @@ import { findMatchingRule, type RuleCondition } from './rule-matching.js';
 import logger from '../logger.js';
 import { checkServerVersionOnce } from './server-version-guard.js';
 import config from '../config.js';
-import { formatBudgetRegistrySummary, logSafeOrigin, parseBudgetRegistry, summarizeBudgetRegistry, type BudgetConfig, type BudgetRegistrySummary } from './budget-registry.js';
+import { budgetRegistry, getDefaultBudget } from './actual-adapter/configured-budgets.js';
+import { formatBudgetRegistrySummary, logSafeOrigin, summarizeBudgetRegistry, type BudgetConfig, type BudgetRegistrySummary } from './budget-registry.js';
 import { getPreferredBudgetSyncId, setPreferredBudgetSyncId, pickAllowedPreferredBudget } from './budget-preference-store.js';
 import { requestContext, type RequestStore } from './requestContext.js';
 import { connectionPool } from './ActualConnectionPool.js';
@@ -149,19 +150,11 @@ import { listRemoteBudgetFiles } from './remoteBudgetFiles.js';
 import { withApiLock } from './apiLock.js';
 import { loadBudgetTracked, importBudgetTracked } from './budgetLoader.js';
 
-/**
- * Budget registry — all budgets configured via ACTUAL_* and BUDGET_n_* env vars.
- * Built once at startup; used by every withActualApi call.
- */
-const budgetRegistry = parseBudgetRegistry(process.env, {
-  serverUrl: config.ACTUAL_SERVER_URL,
-  password: config.ACTUAL_PASSWORD,
-  syncId: config.ACTUAL_BUDGET_SYNC_ID,
-  encryptionPassword: config.ACTUAL_BUDGET_PASSWORD,
-});
-
 setLoginsSpanServers(
-  new Set([...budgetRegistry.values()].map((b) => JSON.stringify([b.serverUrl, b.password || '']))).size > 1,
+  new Set([
+    JSON.stringify([config.ACTUAL_SERVER_URL, config.ACTUAL_PASSWORD]),
+    ...[...budgetRegistry.values()].map(b => JSON.stringify([b.serverUrl, b.password || ''])),
+  ]).size > 1,
 );
 
 // #621: counts and schemes only; budget names and server hosts stay out of the startup log.
@@ -296,7 +289,7 @@ function getActiveBudgetConfig(): BudgetConfig {
   // _resolveSessionId is declared below; function declarations hoist so this
   // call works at runtime. If we're not in any requestContext.run scope (stdio,
   // startup health checks), sessionId is undefined and we fall back to the
-  // env-default budget (first registry entry).
+  // explicitly configured default, when one exists.
   const store = requestContext.getStore();
   const sessionId = store?.sessionId;
   const discovered = config.AUTH_BUDGET_DISCOVERY ? store?.discoveredBudgets : undefined;
@@ -322,7 +315,7 @@ function getActiveBudgetConfig(): BudgetConfig {
     );
     if (preferred) return preferred;
     const configured = selectable.find(isConfiguredBudget);
-    if (configured) return configured;
+    if (config.ACTUAL_BUDGET_SYNC_ID && configured) return configured;
 
     // Count permitted files before removing encrypted or configured rows. Another
     // owner's share must not become the default just because it is the only usable file.
@@ -330,7 +323,7 @@ function getActiveBudgetConfig(): BudgetConfig {
     const permitted = discovered.filter(file => allowed.has(file.syncId));
     if (permitted.length === 1 && selectable.length === 1) return selectable[0];
     // The default sentinel preserves connection-free listing. The live ACL refuses its use.
-    return [...budgetRegistry.values()][0];
+    return getDefaultBudget();
   }
 
   if (sessionId) {
@@ -360,11 +353,11 @@ function getActiveBudgetConfig(): BudgetConfig {
   // recomputes the same answer from the same list.
   const values = [...budgetRegistry.values()];
   const restricting = restrictingAllowList(store?.allowedBudgets);
-  if (restricting) {
+  if (config.ACTUAL_BUDGET_SYNC_ID && restricting) {
     const permitted = values.find(b => restricting.includes(b.syncId));
     if (permitted) return permitted;
   }
-  return values[0];
+  return getDefaultBudget();
 }
 
 /**
@@ -382,9 +375,14 @@ function getActiveBudgetConfig(): BudgetConfig {
  *
  * Shape credit: @jospaquim (PR #569).
  */
-export function initialBudgetForSession(sessionId: string): BudgetConfig {
+export function initialBudgetForSession(sessionId: string): BudgetConfig | undefined {
   const store = requestContext.getStore() ?? {};
-  return requestContext.run({ ...store, sessionId }, () => getActiveBudgetConfig());
+  try {
+    return requestContext.run({ ...store, sessionId }, getActiveBudgetConfig);
+  } catch (err) {
+    if (err instanceof NoDefaultBudgetRefusal) return undefined;
+    throw err;
+  }
 }
 
 /**
@@ -759,7 +757,15 @@ function _enforceBudgetAcl(toolName?: string): void {
   const allowedBudgets = restrictedAllowedBudgets(toolName);
   if (!allowedBudgets) return;
 
-  const target = getActiveBudgetConfig();
+  let target: BudgetConfig;
+  try {
+    target = getActiveBudgetConfig();
+  } catch (err) {
+    if (err instanceof NoDefaultBudgetRefusal && lockedBudgets().length && !requestBudgets().length) {
+      throw activeBudgetRefusal();
+    }
+    throw err;
+  }
   if (!allowedBudgets.includes(target.syncId) ||
       (config.AUTH_BUDGET_DISCOVERY && requestContext.getStore()?.discoveredBudgets &&
        !requestBudgets().some(entry => entry.syncId === target.syncId))) {

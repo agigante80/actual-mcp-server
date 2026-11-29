@@ -57,7 +57,7 @@ const ALLOWED_IMPORTS = new Set([
 // pointing at a diff.
 const KNOWN_LOCK_TAKERS = new Map([
   ['./actual-adapter.js', 'every adapter.* method wraps its operation in withApiLock'],
-  ['./ActualConnectionPool.js', 'getConnection and getSharedConnection both take withApiLock'],
+  ['./ActualConnectionPool.js', 'getConnection takes withApiLock'],
   ['./apiLock.js', 'this IS the mutex; the loader must never acquire it, its callers do'],
 ]);
 

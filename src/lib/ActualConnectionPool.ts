@@ -14,6 +14,7 @@
 import api from '@actual-app/api';
 import logger from '../logger.js';
 import config from '../config.js';
+import { getDefaultBudget } from './actual-adapter/configured-budgets.js';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
@@ -447,7 +448,7 @@ class ActualConnectionPool {
 
     const SERVER_URL = budgetOverride?.serverUrl ?? config.ACTUAL_SERVER_URL;
     const PASSWORD = budgetOverride?.password ?? config.ACTUAL_PASSWORD;
-    const BUDGET_SYNC_ID = budgetOverride?.syncId ?? config.ACTUAL_BUDGET_SYNC_ID;
+    const BUDGET_SYNC_ID = budgetOverride?.syncId ?? getDefaultBudget().syncId;
     // #571: an override carries its own budget's encryption password, absent included. Falling back
     // to the default budget's would bind a budget from another server to a password it never had.
     const BUDGET_PASSWORD = budgetOverride ? budgetOverride.encryptionPassword : process.env.ACTUAL_BUDGET_PASSWORD;
@@ -552,64 +553,6 @@ class ActualConnectionPool {
       // #581: and holds no slot.
       this.reservations.delete(sessionId);
 
-      throw err;
-    }
-  }
-
-  /**
-   * Get or create the shared/fallback connection (for backward compatibility)
-   */
-  async getSharedConnection(): Promise<void> {
-    if (this.sharedConnection?.initialized) {
-      this.sharedConnection.lastActivity = Date.now();
-      return;
-    }
-
-    logger.info('[ConnectionPool] Creating shared Actual connection');
-    
-    const SERVER_URL = config.ACTUAL_SERVER_URL;
-    const PASSWORD = config.ACTUAL_PASSWORD;
-    const BUDGET_SYNC_ID = config.ACTUAL_BUDGET_SYNC_ID;
-    const BUDGET_PASSWORD = process.env.ACTUAL_BUDGET_PASSWORD;
-    const DATA_DIR = config.MCP_BRIDGE_DATA_DIR || DEFAULT_DATA_DIR;
-
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-
-    try {
-      // #390 round 2: same reasoning as getConnection above; this mutates the same
-      // process-global singleton, so it takes the same mutex.
-      await withApiLock(async () => {
-      // Bound the session-open init/download (#270), same as getConnection.
-      await initApiLoggedIn(DATA_DIR, { serverUrl: SERVER_URL, password: PASSWORD || '' }, 'pool init');
-
-      // #390: the shared tracked loader, not a hand-written download. It clears the record
-      // BEFORE starting and keeps an abandoned load registered, so a session-open download that
-      // outruns ACTUAL_OP_TIMEOUT_MS cannot silently re-point the singleton later.
-      await loadBudgetTracked(BUDGET_SYNC_ID, BUDGET_PASSWORD, 'pool downloadBudget');
-
-      // Mark live only after a successful download (#270): avoids the poisoning
-      // window where a stalled/failed download would leak isApiInitialized=true.
-      setApiInitialized(true);
-      }); // #390: end of the api-mutex block.
-
-      this.sharedConnection = {
-        sessionId: 'shared',
-        initialized: true,
-        lastActivity: Date.now(),
-        dataDir: DATA_DIR,
-        serverUrl: SERVER_URL,
-        password: PASSWORD,
-        encryptionPassword: BUDGET_PASSWORD,
-        syncId: BUDGET_SYNC_ID,
-      };
-
-      logger.info('[ConnectionPool] Shared connection ready');
-
-    } catch (err) {
-      logger.error('[ConnectionPool] Failed to initialize shared connection:', err);
-      setApiInitialized(false);
       throw err;
     }
   }

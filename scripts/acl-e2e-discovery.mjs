@@ -10,9 +10,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const fx = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const mode = process.argv[3];
+assert.ok(mode === 'default' || mode === 'no-default', 'Expected a default or no-default discovery mode');
+if (mode === 'default') process.env.ACTUAL_BUDGET_SYNC_ID = fx.syncIds.alice;
+else delete process.env.ACTUAL_BUDGET_SYNC_ID;
 const dir = await mkdtemp(join(tmpdir(), 'acl-discovery-'));
 Object.assign(process.env, {
-  ACTUAL_SERVER_URL: fx.actualUrl, ACTUAL_PASSWORD: fx.password, ACTUAL_BUDGET_SYNC_ID: fx.syncIds.alice,
+  ACTUAL_SERVER_URL: fx.actualUrl, ACTUAL_PASSWORD: fx.password,
   MCP_BRIDGE_DATA_DIR: dir, AUTH_PROVIDER: 'oidc', AUTH_BUDGET_ACL_SOURCE: 'actual',
   AUTH_BUDGET_DISCOVERY: 'true', OIDC_ISSUER: fx.idpUrl + '/default',
   OIDC_RESOURCE: 'http://127.0.0.1/http', OIDC_ACCEPTED_AUDIENCES: fx.audience,
@@ -76,7 +80,7 @@ try {
   const { default: toolManager } = await import('../dist/src/actualToolsManager.js');
   await toolManager.initialize();
   const tools = toolManager.getPublishedToolNames();
-  server = await startHttpServer(new ActualMCPConnection(), 0, '/http', { tools: {}, resources: {}, prompts: {} }, tools,
+  server = await startHttpServer(new ActualMCPConnection(), 0, '/http', {}, tools,
     'discovery fixture', '', {}, 'test', '127.0.0.1');
   if (!server.listener.listening) await once(server.listener, 'listening');
   const url = new URL('http://127.0.0.1:' + server.listener.address().port + '/http');
@@ -104,6 +108,13 @@ try {
     clients.splice(index, 1);
   }
   const call = (client, name, args = {}) => client.callTool({ name, arguments: args });
+  async function assertToolError(promise, expected) {
+    const result = await promise;
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].type, 'text');
+    if (expected instanceof RegExp) assert.match(result.content[0].text, expected);
+    else assert.equal(result.content[0].text, expected);
+  }
   const read = client => call(client, 'list_entities', { type: 'account' });
   async function hasBobAccount(client) {
     const response = await read(client);
@@ -119,20 +130,32 @@ try {
     assert.ok(!result.isError);
     const listing = JSON.parse(result.content[0].text);
     assert.deepEqual(listing.budgets.map(b => b.syncId).sort(), expected.slice().sort());
+    return listing.budgets;
   }
 
   const alice = await connect('alice');
   const bob = await connect('bob');
   await assertListing(alice, [fx.syncIds.alice]);
   await assertListing(bob, [fx.syncIds.bob]);
+  assert.equal(await hasBobAccount(alice), false);
   assert.ok(await hasBobAccount(bob));
-  await assert.rejects(switchTo(bob, fx.syncIds.alice), /Budget not found/);
+  await assertToolError(switchTo(alice, fx.syncIds.bob), /Budget not found/);
+  await assertToolError(switchTo(bob, fx.syncIds.alice), /Budget not found/);
 
   for (const userId of [fx.users.alice, fx.users.bob]) {
     await admin('POST', '/admin/access', { fileId: household.cloudFileId, userId });
   }
   refresh();
   assert.ok(await hasBobAccount(bob)); // A new share cannot change the pinned private budget.
+  if (mode === 'no-default') {
+    const fresh = await connect('alice');
+    const rows = await assertListing(fresh, [fx.syncIds.alice, household.groupId]);
+    assert.ok(rows.every(row => !row.active));
+    await assertToolError(read(fresh), 'No budget is selected and no default budget is configured. Select a budget before reading or writing.');
+    assert.ok(!(await switchTo(fresh, household.groupId)).isError);
+    assert.equal(await hasBobAccount(fresh), false);
+    await disconnect(fresh);
+  }
   for (const [client, privateId] of [[alice, fx.syncIds.alice], [bob, fx.syncIds.bob]]) {
     await assertListing(client, [privateId, household.groupId]);
     assert.ok(!(await switchTo(client, household.groupId)).isError);
@@ -144,7 +167,7 @@ try {
   await admin('DELETE', '/admin/access?fileId=' + encodeURIComponent(household.cloudFileId), { ids: [fx.users.bob] });
   refresh();
   await assertListing(bob, [fx.syncIds.bob]);
-  await assert.rejects(read(bob), /Budget ACL/);
+  await assertToolError(read(bob), /Budget ACL/);
   assert.ok(!(await read(alice)).isError);
   assert.ok(!(await switchTo(bob, fx.syncIds.bob)).isError);
   const privateAccounts = await read(bob);
@@ -181,10 +204,10 @@ try {
     const remedy = 'An operator can add or complete a BUDGET_n_* entry with this Sync ID and BUDGET_n_ENCRYPTION_PASSWORD, if every user the file is shared with may read it through this server.';
     assert.equal(budgets[0].hint, 'End-to-end encrypted and this server has no key for it. ' + remedy);
     const refusal = `Budget ${lockedFile.groupId} is end-to-end encrypted and this server has no key for it. ${remedy} Nothing was opened.`;
-    await assert.rejects(switchTo(lockedBob, lockedFile.groupId), err => err.message.includes(refusal));
-    await assert.rejects(read(lockedBob), err => err.message.includes(refusal));
+    await assertToolError(switchTo(lockedBob, lockedFile.groupId), refusal);
+    await assertToolError(read(lockedBob), refusal);
     await assertListing(alice, [fx.syncIds.alice, household.groupId]);
-    await assert.rejects(switchTo(alice, lockedFile.groupId), /Budget not found/);
+    await assertToolError(switchTo(alice, lockedFile.groupId), /Budget not found/);
     assert.equal(lockedDownloads, 0, 'initialize, list, switch and read must never download the locked file');
     await disconnect(lockedBob);
     await admin('DELETE', '/admin/access?fileId=' + encodeURIComponent(lockedFile.cloudFileId), { ids: [fx.users.bob] });

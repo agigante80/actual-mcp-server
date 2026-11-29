@@ -31,7 +31,7 @@ export function parseStrictByteSize(value: string): number | null {
 export const configSchema = z.object({
   ACTUAL_SERVER_URL: z.string().url(),
   ACTUAL_PASSWORD: z.string().default(''),
-  ACTUAL_BUDGET_SYNC_ID: z.string().min(1),
+  ACTUAL_BUDGET_SYNC_ID: z.string().optional(),
   // Optional per-budget encryption password (leave unset for unencrypted budgets)
   ACTUAL_BUDGET_PASSWORD: z.string().optional(),
   // #270: bound every upstream Actual API operation (api.init, downloadBudget,
@@ -410,6 +410,11 @@ export const configSchema = z.object({
       }
     }),
 })
+  .superRefine((cfg, ctx) => {
+    if (cfg.AUTH_BUDGET_DISCOVERY) return;
+    const required = z.string().min(1).safeParse(cfg.ACTUAL_BUDGET_SYNC_ID);
+    if (!required.success) ctx.addIssue({ code: 'custom', path: ['ACTUAL_BUDGET_SYNC_ID'], message: required.error.issues[0].message });
+  })
   // #688: discovery reads Actual's per-file access list, which only the OIDC + 'actual' pair resolves.
   .refine(
     cfg => !cfg.AUTH_BUDGET_DISCOVERY || (cfg.AUTH_PROVIDER === 'oidc' && cfg.AUTH_BUDGET_ACL_SOURCE === 'actual'),

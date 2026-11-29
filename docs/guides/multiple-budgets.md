@@ -6,7 +6,7 @@ Configure several Actual Budget files so the AI can switch between them at runti
 
 With `AUTH_PROVIDER=oidc` and `AUTH_BUDGET_ACL_SOURCE=actual`, set
 `AUTH_BUDGET_DISCOVERY=true` to list budgets shared with each user on
-`ACTUAL_SERVER_URL`. Keep the configured default Sync ID. A static entry
+`ACTUAL_SERVER_URL`. For HTTP you may omit the default Sync ID or leave it empty. With no default, a session restores a permitted preference or opens its sole permitted file if usable. A user with multiple grants can list and switch before reading or writing. Numbered entries supply aliases and keys and require an Actual grant. A static entry
 takes precedence for the same Sync ID, including its name and encryption
 password. A granted encrypted file with no configured key appears after the usable
 budgets with `locked: true`. Listing it does not open it. A matching keyless static entry supplies its name and server origin.
@@ -38,7 +38,7 @@ input selects the configured budget.
 With OIDC budget discovery enabled, a fresh session chooses its starting budget in this order:
 
 1. Restore the Sync ID from the user's last explicit switch if it is still selectable. If configured budgets on different servers share that ID, the first selectable match in registry order wins, even if the user last switched to the second.
-2. Otherwise open the first selectable configured budget (the default, then `BUDGET_1`, `BUDGET_2`, and so on).
+2. When a default Sync ID is configured, open the first selectable configured budget (the default, then `BUDGET_1`, `BUDGET_2`, and so on).
 3. Otherwise open a discovered file automatically if it is the user's only permitted file and is selectable. Encrypted files count toward the total even when their key is unavailable.
 4. With several permitted files or only unusable files, the session can list files but must switch to a selectable one before reading or writing. A user with no grants receives HTTP 403 at initialize.
 

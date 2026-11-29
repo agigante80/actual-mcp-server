@@ -83,6 +83,8 @@ fi
 grep '^MCP_SSE_AUTHORIZATION=' .env
 ```
 
+For HTTP OIDC with Actual-derived ACLs and discovery enabled, Compose accepts an empty or omitted `ACTUAL_BUDGET_SYNC_ID`. Other modes require a default. Without a default, `--test-actual-connection` verifies the service login without downloading a file. The unauthenticated `/health` returns HTTP 200 with `status: "ok"` and `initialized: true` after a successful login. A failed login returns HTTP 503 with `status: "not-initialized"`, `initialized: false`, and a fixed reason such as `invalid-password`. Results are cached for 60 seconds. The probe never loads, downloads or closes a budget.
+
 Then fill in `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_SYNC_ID` and `ACTUAL_SERVER_URL` in `.env`. The URL is read inside the container, where `localhost` is the container itself. Use the LAN address or domain of your Actual server (`http://192.168.1.50:5006`, `https://actual.yourdomain.com`), `http://host.docker.internal:5006` for Actual on the Docker host (the `--add-host` line below makes that name resolve on Linux), or `http://actual:5006` when both containers share a user-defined Docker network. Then start it:
 
 <!-- runnable: quick-start-docker-run -->

@@ -58,6 +58,16 @@ check('default budget only: one entry keyed by "default" (lowercased) with the d
   });
 });
 
+check('no default entry is created when its Sync ID is absent', () => {
+  const defaults = { ...DEFAULTS, syncId: undefined };
+  assert.equal(withExitSpy(() => parseBudgetRegistry({}, defaults)).value.size, 0);
+  const env = { BUDGET_1_NAME: 'Household', BUDGET_1_SYNC_ID: 'H' };
+  const { value, exitedCode } = withExitSpy(() => parseBudgetRegistry(env, defaults));
+  assert.equal(exitedCode, null);
+  assert.deepEqual([...value.keys()], ['household']);
+  assert.equal(value.get('household').syncId, 'H');
+});
+
 check('BUDGET_DEFAULT_NAME renames the default entry (key is lowercased)', () => {
   const { value: reg } = withExitSpy(() => parseBudgetRegistry({ BUDGET_DEFAULT_NAME: 'Household' }, DEFAULTS));
   assert.ok(reg.has('household'), 'keyed by lowercased custom name');

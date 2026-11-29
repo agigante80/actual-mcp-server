@@ -157,6 +157,8 @@ month: set it short), the AUD tag is not a secret (it is in every assertion), an
 the mode is NOT a substitute for network restriction: reach the origin only through a Cloudflare Tunnel
 or a Cloudflare IP allowlist.
 
+HTTP OIDC deployments with `AUTH_BUDGET_ACL_SOURCE=actual` and `AUTH_BUDGET_DISCOVERY=true` may omit `ACTUAL_BUDGET_SYNC_ID`. A user with zero grants receives HTTP 403. A user with multiple grants and no preferred budget can list files and select one. See the [selection rules](multiple-budgets.md#discover-shared-budgets).
+
 **Per-user budget access control** (`AUTH_BUDGET_ACL`) follows the rules in the [OIDC](#oidc) section above. A key is an `email` claim, a `sub` claim, or `group:<name>`:
 
 ```bash

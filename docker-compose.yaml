@@ -51,7 +51,7 @@ services:
       # Note: actual-mcp does NOT need to run on the same machine as Actual Budget.
       - ACTUAL_SERVER_URL=${ACTUAL_SERVER_URL:-http://actual-main:5006}
       - ACTUAL_PASSWORD=${ACTUAL_PASSWORD:?ACTUAL_PASSWORD is required}
-      - ACTUAL_BUDGET_SYNC_ID=${ACTUAL_BUDGET_SYNC_ID:?ACTUAL_BUDGET_SYNC_ID is required}
+      - ACTUAL_BUDGET_SYNC_ID=${ACTUAL_BUDGET_SYNC_ID:-}
       # Optional: encryption password for E2E-encrypted default budget.
       # #161: if you set this AND the upstream above is http://, the server
       # refuses to start (cleartext password). Use an https:// upstream, or add
@@ -159,7 +159,7 @@ services:
       # If on the same Docker network, use the container service name: http://actual:5006
       - ACTUAL_SERVER_URL=${ACTUAL_SERVER_URL:?ACTUAL_SERVER_URL is required}
       - ACTUAL_PASSWORD=${ACTUAL_PASSWORD:?ACTUAL_PASSWORD is required}
-      - ACTUAL_BUDGET_SYNC_ID=${ACTUAL_BUDGET_SYNC_ID:?ACTUAL_BUDGET_SYNC_ID is required}
+      - ACTUAL_BUDGET_SYNC_ID=${ACTUAL_BUDGET_SYNC_ID:-}
       # Optional: encryption password for E2E-encrypted default budget.
       # #161: if you set this AND the upstream above is http://, the server
       # refuses to start (cleartext password). Use an https:// upstream, or add

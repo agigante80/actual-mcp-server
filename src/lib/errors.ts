@@ -57,6 +57,13 @@ export class PreflightRefusal extends Error {
 
 const lockedKeyRemedy = 'An operator can add or complete a BUDGET_n_* entry with this Sync ID and BUDGET_n_ENCRYPTION_PASSWORD, if every user the file is shared with may read it through this server.';
 
+/** The caller can list or select a permitted budget before retrying the operation. */
+export class NoDefaultBudgetRefusal extends PreflightRefusal {
+  constructor() {
+    super('No budget is selected and no default budget is configured. Select a budget before reading or writing.', 'conflict');
+  }
+}
+
 /** Actual grants the file, but the server has no key to open it. */
 export class LockedRefusal extends PreflightRefusal {
   static readonly hint = 'End-to-end encrypted and this server has no key for it. ' + lockedKeyRemedy;

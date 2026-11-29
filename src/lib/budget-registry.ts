@@ -3,7 +3,7 @@
  *
  * Budgets are declared via environment variables:
  *
- *   # Default budget (always present, from existing ACTUAL_* vars)
+ *   # Default budget (optional in OIDC discovery mode)
  *   BUDGET_DEFAULT_NAME=My Budget        # optional, defaults to "Default"
  *   ACTUAL_SERVER_URL=http://actual:5006
  *   ACTUAL_PASSWORD=secret
@@ -61,7 +61,7 @@ export interface BudgetRegistrySummary {
 /**
  * #621 / #623: counts and schemes only, from PARSED URLs, so no budget name, host or credential
  * can leave through it. Servers are counted by the same [serverUrl, password] key
- * setLoginsSpanServers uses, so the two can never disagree. Never throws.
+ * used for service logins. Discovered files are outside this configured-registry summary. Never throws.
  */
 export function summarizeBudgetRegistry(registry: Map<string, BudgetConfig>): BudgetRegistrySummary {
   const budgets = [...registry.values()];
@@ -88,7 +88,7 @@ export function formatBudgetRegistrySummary(registry: Map<string, BudgetConfig>)
 
 /**
  * Parse the budget registry from environment variables.
- * Always includes the default budget from the provided defaults (ACTUAL_* vars).
+ * Includes the default budget when ACTUAL_BUDGET_SYNC_ID is set.
  * Additional budgets are read from sequential BUDGET_n_* groups.
  */
 /**
@@ -99,20 +99,18 @@ export function formatBudgetRegistrySummary(registry: Map<string, BudgetConfig>)
  */
 export const MAX_BUDGET_SCAN = 100;
 
-export function parseBudgetRegistry(
-  env: NodeJS.ProcessEnv,
-  defaults: { serverUrl: string; password: string; syncId: string; encryptionPassword?: string },
-): Map<string, BudgetConfig> {
-  const registry = new Map<string, BudgetConfig>();
+type BudgetDefaults = Omit<BudgetConfig, 'name' | 'syncId'> & { syncId?: string };
 
-  const defaultName = env.BUDGET_DEFAULT_NAME ?? 'Default';
-  registry.set(defaultName.toLowerCase(), {
-    name: defaultName,
-    serverUrl: defaults.serverUrl,
-    password: defaults.password,
-    syncId: defaults.syncId,
-    encryptionPassword: defaults.encryptionPassword,
-  });
+export function parseBudgetRegistry(env: NodeJS.ProcessEnv, defaults: BudgetDefaults): Map<string, BudgetConfig> {
+  return parseConfiguredBudgets(env, defaults).registry;
+}
+
+export function parseConfiguredBudgets(env: NodeJS.ProcessEnv, defaults: BudgetDefaults) {
+  const registry = new Map<string, BudgetConfig>();
+  const defaultBudget = defaults.syncId
+    ? { ...defaults, syncId: defaults.syncId, name: env.BUDGET_DEFAULT_NAME ?? 'Default' }
+    : undefined;
+  if (defaultBudget) registry.set(defaultBudget.name.toLowerCase(), defaultBudget);
 
   let i = 1;
   while (env[`BUDGET_${i}_NAME`]) {
@@ -170,5 +168,5 @@ export function parseBudgetRegistry(
     );
   }
 
-  return registry;
+  return { registry, defaultBudget };
 }
