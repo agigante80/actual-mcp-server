@@ -209,6 +209,15 @@ function checkCompose(text, kind, file) {
   return errors;
 }
 
+check('development forwards the OIDC discovery configuration when the default Sync ID is omitted', () => {
+  const dev = parseDocument(read('docker-compose.yaml')).toJS().services['mcp-server-dev'];
+  for (const entry of [
+    'ACTUAL_BUDGET_SYNC_ID=${ACTUAL_BUDGET_SYNC_ID:-}', 'AUTH_PROVIDER=${AUTH_PROVIDER:-none}',
+    'AUTH_BUDGET_ACL_SOURCE=${AUTH_BUDGET_ACL_SOURCE:-static}', 'AUTH_BUDGET_DISCOVERY=${AUTH_BUDGET_DISCOVERY:-false}',
+    'OIDC_ISSUER', 'OIDC_RESOURCE',
+  ]) assert.ok(dev.environment.includes(entry), entry);
+});
+
 check('docker-compose.yaml: production pulls the GHCR image, reads .env, maps the token; dev is loopback-bound', () => {
   assert.deepStrictEqual(checkCompose(read('docker-compose.yaml'), 'main', 'docker-compose.yaml'), []);
 });

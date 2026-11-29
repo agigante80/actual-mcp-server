@@ -102,9 +102,11 @@ services:
 
       # Authentication: static Bearer token or OIDC (see README)
       # - MCP_SSE_AUTHORIZATION=${MCP_SSE_AUTHORIZATION}
-      # - AUTH_PROVIDER=none          # set to 'oidc' for JWKS JWT validation
-      # - OIDC_ISSUER=${OIDC_ISSUER}  # required when AUTH_PROVIDER=oidc
-      # - OIDC_RESOURCE=${OIDC_RESOURCE}
+      - AUTH_PROVIDER=${AUTH_PROVIDER:-none}
+      - AUTH_BUDGET_ACL_SOURCE=${AUTH_BUDGET_ACL_SOURCE:-static}
+      - AUTH_BUDGET_DISCOVERY=${AUTH_BUDGET_DISCOVERY:-false}
+      - OIDC_ISSUER
+      - OIDC_RESOURCE
       # - OIDC_ACCEPTED_AUDIENCES=${OIDC_ACCEPTED_AUDIENCES}  # extra 'aud' values (#245)
       # - OIDC_JWKS_TRUSTED_HOSTS=${OIDC_JWKS_TRUSTED_HOSTS}  # cross-host JWKS, e.g. Google (#254)
       # - OIDC_SCOPES=${OIDC_SCOPES}

@@ -13,7 +13,11 @@ for (const syncId of [undefined, '', 'configured']) {
   for (const discovery of ['true', 'false']) {
     const parsed = configSchema.safeParse({ ...base, AUTH_BUDGET_DISCOVERY: discovery, ACTUAL_BUDGET_SYNC_ID: syncId });
     assert.equal(parsed.success, discovery === 'true' || Boolean(syncId));
-    if (!parsed.success) assert.deepEqual(parsed.error.issues.map(i => i.path), [['ACTUAL_BUDGET_SYNC_ID']]);
+    if (!parsed.success) {
+      assert.deepEqual(parsed.error.issues.map(i => i.path), [['ACTUAL_BUDGET_SYNC_ID']]);
+      assert.equal(parsed.error.issues[0].message, syncId === undefined
+        ? 'Invalid input: expected string, received undefined' : 'Too small: expected string to have >=1 characters');
+    }
   }
 }
 for (const invalid of [{ AUTH_PROVIDER: 'none' }, { AUTH_BUDGET_ACL_SOURCE: 'static' }]) {

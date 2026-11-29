@@ -99,6 +99,19 @@ async function check(mode) {
     }
   } else if (mode === 'sole') {
     assert.equal(active({ ...store, discoveredBudgets: files.slice(1), allowedBudgets: ['b'] }).syncId, 'b');
+  } else if (mode.startsWith('aliases')) {
+    const onlyA = { ...store, allowedBudgets: ['a'] };
+    if (mode === 'aliases') assert.equal(active(onlyA).syncId, 'a');
+    else assert.throws(() => active(onlyA), refused);
+    const names = requestContext.run(onlyA, adapter.getBudgetRegistry).map(row => row.name);
+    assert.deepEqual(names.sort(), ['First', 'Second']);
+    // A second grant still needs a choice even when the first file has two aliases.
+    assert.throws(() => active(store), refused);
+    adapter._setSkipApiInitForTests(true);
+    for (const name of names) {
+      await requestContext.run(onlyA, () => adapter.switchBudget(name));
+      assert.equal(active(onlyA).name, name);
+    }
   } else if (mode === 'preference') {
     setPreferredBudgetSyncId('alice', 'b');
     assert.equal(active(store).syncId, 'b');
@@ -114,7 +127,7 @@ async function check(mode) {
 if (process.argv[2]) {
   await check(process.argv[2]);
 } else {
-  for (const mode of ['multi', 'numbered', 'sole', 'preference', 'missing-acl', 'static-default', 'discovery-default', 'http-pool', 'http-shared']) {
+  for (const mode of ['multi', 'numbered', 'sole', 'aliases', 'aliases-cross-server', 'preference', 'missing-acl', 'static-default', 'discovery-default', 'http-pool', 'http-shared']) {
     const dir = await mkdtemp(join(tmpdir(), 'no-default-select-'));
     try {
       const env = {
@@ -128,6 +141,10 @@ if (process.argv[2]) {
         Object.assign(env, { AUTH_PROVIDER: 'none', AUTH_BUDGET_DISCOVERY: 'false', AUTH_BUDGET_ACL_SOURCE: 'static' });
         delete env.OIDC_JWKS_URI;
       }
+      if (mode === 'aliases-cross-server') env.BUDGET_2_SERVER_URL = 'https://other.test';
+      if (mode.startsWith('aliases')) Object.assign(env, {
+        BUDGET_1_NAME: 'First', BUDGET_1_SYNC_ID: 'a', BUDGET_2_NAME: 'Second', BUDGET_2_SYNC_ID: 'a',
+      });
       if (mode === 'numbered') Object.assign(env, { BUDGET_1_NAME: 'Alias', BUDGET_1_SYNC_ID: 'a' });
       const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), mode], { cwd: dir, env, encoding: 'utf8', timeout: 20000 });
       assert.equal(child.status, 0, mode + '\n' + child.stderr + '\n' + child.stdout.slice(-2500));

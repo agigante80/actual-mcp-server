@@ -163,6 +163,8 @@ file between two MCP sessions. It also encrypts a separate file, checks the
 upload and grant against Actual, and counts SDK downloads while the grantee lists
 the locked file and the other user attempts to select it.
 
+In the no-default run, a signed OIDC user with two grants lists both files through the compact and legacy tools. Neither listing marks a file active, and both account reads return the same refusal until the user selects a file. The Docker all-tools suite uses a configured static budget.
+
 **Why it cannot be a Playwright suite.** It needs a password bootstrap FIRST and
 OpenID enabled second (`@actual-app/api` authenticates with a password, and an
 OpenID-only server rejects it), an IdP that is up before Actual reads discovery at

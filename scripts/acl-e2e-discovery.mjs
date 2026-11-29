@@ -20,7 +20,7 @@ Object.assign(process.env, {
   MCP_BRIDGE_DATA_DIR: dir, AUTH_PROVIDER: 'oidc', AUTH_BUDGET_ACL_SOURCE: 'actual',
   AUTH_BUDGET_DISCOVERY: 'true', OIDC_ISSUER: fx.idpUrl + '/default',
   OIDC_RESOURCE: 'http://127.0.0.1/http', OIDC_ACCEPTED_AUDIENCES: fx.audience,
-  MCP_TOOL_SURFACE: 'compact',
+  MCP_TOOL_SURFACE: mode === 'no-default' ? 'all' : 'compact',
 });
 
 const clients = [];
@@ -150,8 +150,13 @@ try {
   if (mode === 'no-default') {
     const fresh = await connect('alice');
     const rows = await assertListing(fresh, [fx.syncIds.alice, household.groupId]);
-    assert.ok(rows.every(row => !row.active));
-    await assertToolError(read(fresh), 'No budget is selected and no default budget is configured. Select a budget before reading or writing.');
+    assert.ok(rows.every(row => !('active' in row)));
+    const legacy = await call(fresh, 'actual_budgets_list_available');
+    assert.ok(!legacy.isError);
+    assert.deepEqual(JSON.parse(legacy.content[0].text).budgets, rows);
+    const noSelection = 'No budget is selected and no default budget is configured. Select a budget before reading or writing.';
+    await assertToolError(read(fresh), noSelection);
+    await assertToolError(call(fresh, 'actual_accounts_list'), noSelection);
     assert.ok(!(await switchTo(fresh, household.groupId)).isError);
     assert.equal(await hasBobAccount(fresh), false);
     await disconnect(fresh);
