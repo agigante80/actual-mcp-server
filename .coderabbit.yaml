@@ -116,12 +116,11 @@ chat:
   auto_reply: false
 
 knowledge_base:
+  # Learnings off: anyone can add one in a pull request or issue, and it would be a second
+  # source of review rules. This also turns off issue and pull request context.
+  opt_out: true
   code_guidelines:
     enabled: true
-  # Anyone commenting can teach the bot: a learning waits for the maintainer.
-  learnings:
-    scope: local
-    approval_delay: 30
 
 # Issue comments in this repository are messages between people only.
 issue_enrichment:

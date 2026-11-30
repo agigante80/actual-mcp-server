@@ -574,6 +574,10 @@ narrows its behaviour, and `tests/unit/coderabbit_config.test.js` pins that narr
 - **No automatic issue writes.** Issue enrichment and planning are off.
 - **One round per pull request.** `auto_review.auto_incremental_review` is false (#854), so a
   push after the first review is not reviewed again by itself; the vendor default is on.
+- **No learnings.** `knowledge_base.opt_out` is true (#857). With learnings on (the vendor
+  default), anyone commenting on a pull request or issue could teach the app a rule that then
+  steers later reviews without appearing in this file. It also turns off issue and pull request
+  context; `code_guidelines` stays on, so `AGENTS.md` is still the review rule source.
 - **Two advisory checks.** Two custom pre-merge checks ("Tests cover the change" and "Docs
   cover the change", #727) run in `warning` mode: each result is a row in the pre-merge table of
   the app's Walkthrough comment (no check run of its own), and a failure blocks nothing. They run in a read-only sandbox, execute no test and push nothing, and their criteria

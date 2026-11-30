@@ -17,8 +17,10 @@
 // version and auto_approvals.overrides absent, chat.auto_reply present and false (on by
 // default), reviews.review_info true or absent (scripts/check-coderabbit-applied.mjs reads
 // that block). #854: reviews.auto_review.auto_incremental_review present and false (on by
-// default, it reviews every push; ADR 0002 allows one outside round). Pin list last
-// reconciled with forge-kit-review 0.12.0 (coderabbit-config-version: 7). Whether the app
+// default, it reviews every push; ADR 0002 allows one outside round). #857:
+// knowledge_base.opt_out present and true (off by default, so learnings are on: anyone
+// commenting could add a second, silent source of review rules). Pin list last
+// reconciled with forge-kit-review 0.13.2 (coderabbit-config-version: 8). Whether the app
 // APPLIED the file is a separate check: scripts/check-coderabbit-applied.mjs, per pull request.
 //
 // Run: node tests/unit/coderabbit_config.test.js
@@ -162,6 +164,9 @@ export function checkConfig(cfg) {
   if (cfg?.reviews?.auto_review?.auto_incremental_review !== false) {
     fail('reviews.auto_review.auto_incremental_review must be false');
   }
+  // #857: the vendor default is false (learnings on), so dropping the line must fail.
+  // code_guidelines (checked above) is a separate key and stays on.
+  if (cfg?.knowledge_base?.opt_out !== true) fail('knowledge_base.opt_out must be true');
   // check-coderabbit-applied.mjs reads the Review info block this key switches off.
   const [hasInfo, info] = lookup(cfg, 'reviews.review_info');
   if (hasInfo && info !== true) fail('reviews.review_info must be true or absent');
@@ -294,6 +299,10 @@ refuses('auto_incremental_review removed (vendor default is on)',
   'coderabbit config: reviews.auto_review.auto_incremental_review must be false');
 refuses('auto_incremental_review true', (c) => { c.reviews.auto_review.auto_incremental_review = true; },
   'coderabbit config: reviews.auto_review.auto_incremental_review must be false');
+refuses('knowledge_base.opt_out removed (vendor default is off)', (c) => { delete c.knowledge_base.opt_out; },
+  'coderabbit config: knowledge_base.opt_out must be true');
+refuses('knowledge_base.opt_out false', (c) => { c.knowledge_base.opt_out = false; },
+  'coderabbit config: knowledge_base.opt_out must be true');
 refuses('a version key', (c) => { c.version = 2; }, 'coderabbit config: version must be absent');
 refuses('version set to null', (c) => { c.version = null; }, 'coderabbit config: version must be absent');
 refuses('an override entry', (c) => { c.reviews.auto_approvals.overrides = [{ enabled: false }]; },
