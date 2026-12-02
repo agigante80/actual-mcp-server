@@ -555,6 +555,43 @@ merged outside the release path. If these rulesets are changed, update this sect
 between this record and `gh api repos/agigante80/actual-mcp-server/rulesets` output is a
 red flag.
 
+### Release credentials scoped to environments (#694)
+
+The two long-lived release secrets are readable only by jobs that run on a protected ref.
+Each lives in a GitHub environment whose deployment policy names the refs allowed to use it,
+so a workflow edited and pushed on any other branch is refused before the job starts:
+
+| Environment | Deployment policy | Secret | Jobs |
+|-------------|-------------------|--------|------|
+| `release` | branch `main`, tag `v*` | `APP_PRIVATE_KEY` (the updater App key) | `update-test-release`, `npm-publish`, `mcp-registry-publish` |
+| `docker` | branches `main` and `develop`, tag `v*` | `DOCKERHUB_TOKEN` | `docker-build`, `docker-publish`, `docker-hub-description` |
+
+`GITHUB_TOKEN`, `APP_ID` and `DOCKERHUB_USER` stay repository-wide: none of them is a
+credential on its own. The OIDC publish jobs are in `release` as well, because npm Trusted
+Publishing is bound to that environment name. `tests/unit/workflow_secret_environment.test.js`
+fails if a job uses one of these secrets, or requests `id-token: write`, without the matching
+environment, if a new secret appears without being classified, or if a gated job interpolates
+a dispatch input into a `run:` script (the `docker_tag_suffix` input now reaches the shell
+through `env:` and must match `^[A-Za-z0-9._-]{1,64}$`).
+
+A deployment policy is only as strong as the refs it names, so two more rulesets protect them,
+each with the same two bypass actors as `main` (repository admin role and App 2603676,
+`bypass_mode: always`):
+
+3. **`develop: restrict pushes #694`**: `update`, `deletion` and `non_fast_forward` on
+   `refs/heads/develop`. Pull requests merge through the admin path.
+4. **`tags: restrict release tags #694`**: `creation`, `update` and `deletion` on
+   `refs/tags/v*`, so only the release paths can create the tag that unlocks both
+   environments.
+
+Never delete either environment: it deletes the secrets in it, and a job naming a missing
+environment recreates it with no policy. Known residuals, tracked separately:
+`GITHUB_TOKEN` write scopes (`packages: write` for GHCR, `contents: write`, `actions: write`)
+are requested by the workflow itself and no environment can withhold them; the updater App
+token is persisted in the checkout before `npm install` runs; and `mcp-publisher login
+github-oidc` has no environment binding on the registry side, so its protection is the
+`release` policy alone.
+
 ### Third-party GitHub Apps with write access (#693)
 
 The `coderabbitai` GitHub App is installed on this repository only ("Only select
