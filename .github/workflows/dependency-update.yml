@@ -45,6 +45,10 @@ jobs:
   update-test-release:
     name: Update • Lint • Test • Release
     runs-on: ubuntu-latest
+    # #694: APP_PRIVATE_KEY and OIDC publishing live in environment `release`,
+    # whose deployment policy allows only main and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: release
     # The job budget must sit ABOVE the sum of its step caps. A job-level cancel
     # is the unattributable state #325 exists to avoid: GitHub reports it as
     # `cancelled`, not `failed`, and the jobs API cannot say which step ate the

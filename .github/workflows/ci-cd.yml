@@ -627,6 +627,10 @@ jobs:
   docker-build:
     name: Build ${{ matrix.platform }} image
     runs-on: ${{ matrix.runner }}
+    # #694: DOCKERHUB_TOKEN lives in environment `docker`,
+    # whose deployment policy allows only main, develop and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: docker
     timeout-minutes: 20
     needs: [version, lint, test, docker-e2e, validate-short-description]
     if: |
@@ -719,6 +723,10 @@ jobs:
   docker-publish:
     name: Build & Publish Docker Images
     runs-on: ubuntu-latest
+    # #694: DOCKERHUB_TOKEN lives in environment `docker`,
+    # whose deployment policy allows only main, develop and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: docker
     timeout-minutes: 10
     needs: [version, docker-build]
     if: always() && needs.version.result == 'success' && needs.docker-build.result == 'success'
@@ -748,6 +756,10 @@ jobs:
 
       - name: 🏷️ Generate Docker tags
         id: meta
+        # #694: the dispatch input reaches the shell through env, never through
+        # ${{ }} interpolation, because this job holds DOCKERHUB_TOKEN.
+        env:
+          DOCKER_TAG_SUFFIX: ${{ github.event.inputs.docker_tag_suffix }}
         run: |
           DOCKER_VERSION="${{ needs.version.outputs.docker_version }}"
           DOCKER_HUB_IMAGE="${{ env.DOCKER_IMAGE_NAME }}"
@@ -777,8 +789,13 @@ jobs:
           fi
 
           # Add custom suffix if provided
-          if [[ -n "${{ github.event.inputs.docker_tag_suffix }}" ]]; then
-            SUFFIX="${{ github.event.inputs.docker_tag_suffix }}"
+          # Empty (the default, and every push or tag run) adds no tag.
+          if [[ -n "${DOCKER_TAG_SUFFIX}" ]]; then
+            if [[ ! "${DOCKER_TAG_SUFFIX}" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
+              echo "::error::docker_tag_suffix must match ^[A-Za-z0-9._-]{1,64}$"
+              exit 1
+            fi
+            SUFFIX="${DOCKER_TAG_SUFFIX}"
             HUB_TAGS="${HUB_TAGS},${DOCKER_HUB_IMAGE}:${DOCKER_VERSION}-${SUFFIX}"
             GHCR_TAGS="${GHCR_TAGS},${GHCR_IMAGE}:${DOCKER_VERSION}-${SUFFIX}"
           fi
@@ -875,6 +892,10 @@ jobs:
   npm-publish:
     name: Publish to npm
     runs-on: ubuntu-latest
+    # #694: APP_PRIVATE_KEY and OIDC publishing live in environment `release`,
+    # whose deployment policy allows only main and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: release
     timeout-minutes: 10
     needs: [version, docker-publish]
     # Tag-gated to prevent a double-publish race during releases: pushing a
@@ -1054,6 +1075,10 @@ jobs:
   mcp-registry-publish:
     name: MCP Registry Publish
     runs-on: ubuntu-latest
+    # #694: APP_PRIVATE_KEY and OIDC publishing live in environment `release`,
+    # whose deployment policy allows only main and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: release
     timeout-minutes: 10
     continue-on-error: true
     outputs:
@@ -1230,6 +1255,10 @@ jobs:
   docker-hub-description:
     name: Update Docker Hub Description
     runs-on: ubuntu-latest
+    # #694: DOCKERHUB_TOKEN lives in environment `docker`,
+    # whose deployment policy allows only main, develop and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: docker
     timeout-minutes: 10
     needs: [version, docker-publish]
     # Tag-gated (#271): updating the Docker Hub README is a release-publication
