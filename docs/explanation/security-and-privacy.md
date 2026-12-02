@@ -585,10 +585,10 @@ each with the same two bypass actors as `main` (repository admin role and App 26
    environments.
 
 Never delete either environment: it deletes the secrets in it, and a job naming a missing
-environment recreates it with no policy. Known residuals, tracked separately:
+environment recreates it with no policy. Known residuals:
 `GITHUB_TOKEN` write scopes (`packages: write` for GHCR, `contents: write`, `actions: write`)
-are requested by the workflow itself and no environment can withhold them; the updater App
-token is persisted in the checkout before `npm install` runs; and `mcp-publisher login
+are requested by the workflow itself and no environment can withhold them (#864); the updater
+App token is present while `npm install` runs third-party lifecycle scripts (#863); and `mcp-publisher login
 github-oidc` has no environment binding on the registry side, so its protection is the
 `release` policy alone.
 
