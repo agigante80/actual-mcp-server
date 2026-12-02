@@ -566,6 +566,12 @@ so a workflow edited and pushed on any other branch is refused before the job st
 | `release` | branch `main`, tag `v*` | `APP_PRIVATE_KEY` (the updater App key) | `update-test-release`, `npm-publish`, `mcp-registry-publish` |
 | `docker` | branches `main` and `develop`, tag `v*` | `DOCKERHUB_TOKEN` | `docker-build`, `docker-publish`, `docker-hub-description` |
 
+**Status: the boundary is not closed until both repository copies are deleted.** The
+environments, their policies and the job bindings are in place, but until the maintainer has
+added the two secrets to their environments and the repository-wide `APP_PRIVATE_KEY` and
+`DOCKERHUB_TOKEN` are deleted (steps 5 and 6 of #694), any workflow on any branch can still read
+them by not naming an environment. Update this line when step 6 is done.
+
 `GITHUB_TOKEN`, `APP_ID` and `DOCKERHUB_USER` stay repository-wide: none of them is a
 credential on its own. The OIDC publish jobs are in `release` as well, because npm Trusted
 Publishing is bound to that environment name. `tests/unit/workflow_secret_environment.test.js`
@@ -585,7 +591,9 @@ each with the same two bypass actors as `main` (repository admin role and App 26
    environments.
 
 Never delete either environment: it deletes the secrets in it, and a job naming a missing
-environment recreates it with no policy. Known residuals:
+environment recreates it with no policy. To roll back after the secrets moved, restore the credentials first,
+then the code: re-add both repository secrets, clear the npm Trusted Publisher environment on
+npmjs.com, and only then revert the `environment:` lines. Known residuals:
 `GITHUB_TOKEN` write scopes (`packages: write` for GHCR, `contents: write`, `actions: write`)
 are requested by the workflow itself and no environment can withhold them (#864); the updater
 App token is present while `npm install` runs third-party lifecycle scripts (#863); and `mcp-publisher login
