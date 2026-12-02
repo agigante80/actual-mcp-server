@@ -627,7 +627,7 @@ jobs:
   docker-build:
     name: Build ${{ matrix.platform }} image
     runs-on: ${{ matrix.runner }}
-    # #694: DOCKERHUB_TOKEN lives in environment `docker`,
+    # #694: DOCKERHUB_TOKEN belongs to environment `docker`,
     # whose deployment policy allows only main, develop and v* tags. Pinned by
     # tests/unit/workflow_secret_environment.test.js.
     environment: docker
@@ -723,7 +723,7 @@ jobs:
   docker-publish:
     name: Build & Publish Docker Images
     runs-on: ubuntu-latest
-    # #694: DOCKERHUB_TOKEN lives in environment `docker`,
+    # #694: DOCKERHUB_TOKEN belongs to environment `docker`,
     # whose deployment policy allows only main, develop and v* tags. Pinned by
     # tests/unit/workflow_secret_environment.test.js.
     environment: docker
@@ -892,7 +892,7 @@ jobs:
   npm-publish:
     name: Publish to npm
     runs-on: ubuntu-latest
-    # #694: APP_PRIVATE_KEY and OIDC publishing live in environment `release`,
+    # #694: APP_PRIVATE_KEY and OIDC publishing belong to environment `release`,
     # whose deployment policy allows only main and v* tags. Pinned by
     # tests/unit/workflow_secret_environment.test.js.
     environment: release
@@ -1075,7 +1075,7 @@ jobs:
   mcp-registry-publish:
     name: MCP Registry Publish
     runs-on: ubuntu-latest
-    # #694: APP_PRIVATE_KEY and OIDC publishing live in environment `release`,
+    # #694: APP_PRIVATE_KEY and OIDC publishing belong to environment `release`,
     # whose deployment policy allows only main and v* tags. Pinned by
     # tests/unit/workflow_secret_environment.test.js.
     environment: release
@@ -1255,7 +1255,7 @@ jobs:
   docker-hub-description:
     name: Update Docker Hub Description
     runs-on: ubuntu-latest
-    # #694: DOCKERHUB_TOKEN lives in environment `docker`,
+    # #694: DOCKERHUB_TOKEN belongs to environment `docker`,
     # whose deployment policy allows only main, develop and v* tags. Pinned by
     # tests/unit/workflow_secret_environment.test.js.
     environment: docker
