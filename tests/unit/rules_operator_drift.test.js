@@ -47,6 +47,10 @@ const EXCEPTIONS = {
     account: ['contains', 'matches', 'doesNotContain'],
     category: ['contains', 'matches', 'doesNotContain'],
     category_group: ['contains', 'matches', 'doesNotContain'],
+    // #865: @actual-app/api 26.12.0 added `isbetween` to the date type. Not offered yet: whether
+    // a stored rule on it parses our value shape and actually FIRES is unprobed, and a rule that
+    // is saved but never fires is the #766 trap. #867 decides, then drops or keeps this entry.
+    date: ['isbetween'],
   },
   // Upstream's internal operator (shared/rules.ts internalOps); never offered to a caller.
   internalOps: ['and'],
