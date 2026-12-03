@@ -569,8 +569,11 @@ so a workflow edited and pushed on any other branch is refused before the job st
 **Status: closed on 2026-12-03.** Both secrets live only in their environments; the
 repository-wide `APP_PRIVATE_KEY` and `DOCKERHUB_TOKEN` were deleted that day (steps 5 and 6 of
 #694), after v0.41.2 had published from inside the environments. A job that names no
-environment now reads an empty value for either secret. The credentials themselves were not
-rotated by this move: the App key and the Docker Hub token in use predate it.
+environment now reads an empty value for either secret. Later the same day both environments
+received fresh credentials: a new App private key and a new Docker Hub personal access token
+(permission "Repo Read, Write, Delete", which the Docker Hub description upload needs). The
+previous App keys and Docker Hub token are still valid, because other projects of the
+maintainer use them; they are revoked once those projects have moved to the new ones.
 
 `GITHUB_TOKEN`, `APP_ID` and `DOCKERHUB_USER` stay repository-wide: none of them is a
 credential on its own. The OIDC publish jobs are in `release` as well, because npm Trusted
