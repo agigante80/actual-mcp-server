@@ -566,11 +566,11 @@ so a workflow edited and pushed on any other branch is refused before the job st
 | `release` | branch `main`, tag `v*` | `APP_PRIVATE_KEY` (the updater App key) | `update-test-release`, `npm-publish`, `mcp-registry-publish` |
 | `docker` | branches `main` and `develop`, tag `v*` | `DOCKERHUB_TOKEN` | `docker-build`, `docker-publish`, `docker-hub-description` |
 
-**Status: the boundary is not closed until both repository copies are deleted.** The
-environments, their policies and the job bindings are in place, but until the maintainer has
-added the two secrets to their environments and the repository-wide `APP_PRIVATE_KEY` and
-`DOCKERHUB_TOKEN` are deleted (steps 5 and 6 of #694), any workflow on any branch can still read
-them by not naming an environment. Update this line when step 6 is done.
+**Status: closed on 2026-12-03.** Both secrets live only in their environments; the
+repository-wide `APP_PRIVATE_KEY` and `DOCKERHUB_TOKEN` were deleted that day (steps 5 and 6 of
+#694), after v0.41.2 had published from inside the environments. A job that names no
+environment now reads an empty value for either secret. The credentials themselves were not
+rotated by this move: the App key and the Docker Hub token in use predate it.
 
 `GITHUB_TOKEN`, `APP_ID` and `DOCKERHUB_USER` stay repository-wide: none of them is a
 credential on its own. The OIDC publish jobs are in `release` as well, because npm Trusted
