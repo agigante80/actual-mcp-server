@@ -119,8 +119,15 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 //   (44,814 before), under COMPACT_TOTAL_CEILING: the compact search_transactions entry is under
 //   3,900, paid for by shorter min_amount, max_amount, cleared and reconciled descriptions; list_entities is exactly 3,900 (the word "entity" was dropped from its Returns line).
 //   Every per-tool ceiling is unchanged.
-const TOTAL_CEILING = 127066;
-const PER_TOOL_CEILING = 3900;
+//   #874 (the transfer payee duplicate guard and its create_counterpart opt-in): the default list
+//   is 127,572 bytes (127,058 before, 514 added: the property and one sentence on each of the two
+//   legacy update tools, the same on the compact manage_transactions). The compact entry cannot pay
+//   for its share by trimming without dropping refusal or return facts a model needs (decided on
+//   the ticket, gate round 2, as #639 did), so manage_transactions is now 4,082 bytes (3,842
+//   before) and the PER-TOOL ceiling is raised from 3,900 to that heaviest entry plus 8. Each total
+//   ceiling here is the measured total plus 8.
+const TOTAL_CEILING = 127580;
+const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
 // actual_categories_get_automations. Measured with the feature on: 86 tools, 128,406 bytes
@@ -141,7 +148,9 @@ const PER_TOOL_CEILING = 3900;
 // Measured with the feature on: 89 tools, 135,771 bytes (135,670 before, 101 added); the ceiling is
 // that plus 8. The compact total (46,031 measured, list_entities trimmed to pay for its scheduleMissing
 // clause) and the per-tool ceiling are unchanged.
-const EXPERIMENTAL_TOTAL_CEILING = 135779;
+// #874 (transfer payee duplicate guard, see TOTAL_CEILING): with the feature on, 89 tools, 136,285
+// bytes (135,771 before, 514 added); the ceiling is that plus 8.
+const EXPERIMENTAL_TOTAL_CEILING = 136293;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -158,7 +167,9 @@ const EXPERIMENTAL_TOTAL_CEILING = 135779;
 // Each later compact ticket raises it by its own measured size, stated here.
 // #842 (the manage_categories set_automations action, published when the feature is on) measured the
 // compact total at 46,033 bytes with it published (44,440 default, unchanged); the ceiling is that plus 8.
-const COMPACT_TOTAL_CEILING = 46041;
+// #874 (transfer payee duplicate guard, see TOTAL_CEILING) measured the compact total at 46,271 bytes
+// with the feature published (46,031 before, 240 added, all in manage_transactions); the ceiling is that plus 8.
+const COMPACT_TOTAL_CEILING = 46279;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 

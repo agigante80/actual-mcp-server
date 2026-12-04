@@ -2204,8 +2204,8 @@ async function assertTransactionReferencesExist(
   input: { payee?: unknown; category?: unknown; subtransactions?: unknown } | null | undefined,
   detail: string,
   refuseTransferPayee = false,
-): Promise<void> {
-  if (!input || typeof input !== 'object') return;
+): Promise<PayeeListingRow | undefined> {
+  if (!input || typeof input !== 'object') return undefined;
   const payeeId = typeof input.payee === 'string' ? input.payee : undefined;
   const categoryIds: string[] = [];
   if (typeof input.category === 'string') categoryIds.push(input.category);
@@ -2214,6 +2214,7 @@ async function assertTransactionReferencesExist(
       if (typeof child?.category === 'string') categoryIds.push(child.category);
     }
   }
+  let matched: PayeeListingRow | undefined;
   if (payeeId !== undefined) {
     const payees = await withConcurrency(() =>
       retry(() => readDrainListing('payees', () => rawGetPayees() as Promise<PayeeListingRow[]>), { retries: 2, backoffMs: 200 })
@@ -2224,6 +2225,7 @@ async function assertTransactionReferencesExist(
       const echo = payeeId.slice(0, 80);
       throw new OutOfRangeRefusal(CREATE_TRANSFER_PAYEE_REFUSAL(echo), echo);
     }
+    matched = row;
   }
   if (categoryIds.length > 0) {
     const categories = await withConcurrency(() =>
@@ -2234,6 +2236,7 @@ async function assertTransactionReferencesExist(
       if (!known.has(id)) throw new NotFoundRefusal('Category', id, 'actual_categories_get', detail);
     }
   }
+  return matched;
 }
 /**
  * #752: refuse a `payee_name` that two or more payees share, on create and import. Upstream's
@@ -3098,9 +3101,77 @@ async function splitAmountRefusal(q: any, id: string, row: SplitMemberRow, field
   }
   return null;
 }
+/**
+ * #874: an update that gives a row the transfer payee of ANOTHER account makes upstream's onUpdate
+ * call addTransfer, which inserts a NEW counterpart row there without looking for one that already
+ * exists. When that account already holds the other side (typically a bank import), the result is a
+ * duplicate reported as success. Refuse it when a matching unlinked row exists, with an opt-in
+ * (createCounterpart) that keeps the old behaviour.
+ *
+ * Matching rule: upstream actualbudget/actual PR #9550 (useLinkExistingTransfer): the other account,
+ * transfer_id null, the opposite amount, date within 7 days either side (inclusive). The date window
+ * MUST be two separate $and terms: a single `date: { $gte, $lte }` object silently drops $lte in
+ * @actual-app/api 26.12.0 (measured 2026-12-04; it returned a row 15 days out). Linked rows,
+ * including a mirror an earlier batch item just created, carry a transfer_id and never match.
+ *
+ * Not covered: a rule that sets a transfer payee after the write, a split child given a transfer
+ * payee through subtransactions, payee_name (transfer payees have empty names). A split parent, an
+ * amount of 0 and the row's own account's transfer payee are skipped. An update that keeps the row's
+ * current transfer payee is skipped too: an unlinked row cannot already hold one through this server
+ * (setting it links a counterpart), so a later edit such as a notes change has nothing to guard.
+ */
+const COUNTERPART_WINDOW_DAYS = 7;
+const COUNTERPART_LISTED = 5;
+type CounterpartRow = { account?: string | null; date?: string | null; amount?: number | null; payee?: string | null; is_parent?: boolean };
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+function isoDayMs(day: string): number | null {
+  const m = ISO_DAY.exec(day);
+  return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+const DAY_MS = 86_400_000;
+const msToIsoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function assertNoExistingTransferCounterpart(q: any, id: string, effective: CounterpartRow, newPayee: PayeeListingRow | undefined): Promise<void> {
+  const target = newPayee?.transfer_acct;
+  if (!newPayee || typeof target !== 'string' || target.length === 0) return;
+  if (newPayee.id === effective.payee) return;
+  if (target === effective.account) return;
+  if (effective.is_parent === true) return;
+  const amount = effective.amount;
+  if (typeof amount !== 'number' || amount === 0) return;
+  const date = typeof effective.date === 'string' ? effective.date : '';
+  const dayMs = isoDayMs(date);
+  if (dayMs === null) return;
+  const lo = msToIsoDay(dayMs - COUNTERPART_WINDOW_DAYS * DAY_MS);
+  const hi = msToIsoDay(dayMs + COUNTERPART_WINDOW_DAYS * DAY_MS);
+  const res = await withConcurrency(() =>
+    retry(() => rawRunQuery(
+      q('transactions')
+        .filter({ account: target, transfer_id: null, amount: -amount, $and: [{ date: { $gte: lo } }, { date: { $lte: hi } }] })
+        .select(['id', 'date'])
+    ) as Promise<{ data?: Array<{ id: string; date: string }> }>, { retries: 2, backoffMs: 200 })
+  );
+  const candidates = (Array.isArray(res?.data) ? res.data : [])
+    .filter((r) => r && r.id !== id && typeof r.date === 'string')
+    .map((r) => ({ ...r, distance: Math.abs((isoDayMs(r.date) ?? dayMs) - dayMs) }))
+    .sort((x, y) => x.distance - y.distance || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  if (candidates.length === 0) return;
+  const listed = candidates.slice(0, COUNTERPART_LISTED).map((c) => `${c.id} on ${c.date}`).join(', ');
+  const more = candidates.length > COUNTERPART_LISTED ? ` and ${candidates.length - COUNTERPART_LISTED} more` : '';
+  throw new ConflictRefusal(
+    `Account "${target}" already has ${candidates.length} unlinked transaction(s) of ${-amount} within ${COUNTERPART_WINDOW_DAYS} days of ${date}: ${listed}${more}. ` +
+    'Setting this transfer payee would add a new row there and duplicate it. Nothing was changed. ' +
+    'To add the new row anyway, pass create_counterpart: true.'
+  );
+}
+/** The value `fields` sets for a key, else the fallback (a key present with null counts as set). */
+function fieldOr<T>(fields: unknown, key: string, fallback: T): T {
+  return fields && typeof fields === 'object' && key in fields ? (fields as Record<string, T>)[key] : fallback;
+}
 export async function updateTransaction(
   id: string,
-  fields: Partial<components['schemas']['Transaction']> | unknown
+  fields: Partial<components['schemas']['Transaction']> | unknown,
+  opts: { createCounterpart?: boolean } = {}
 ): Promise<{ split?: { parent: string; children: string[] } }> {
   observability.incrementToolCall('actual.transactions.update').catch(() => {});
   // Use write queue to batch concurrent updates in a single budget session
@@ -3124,8 +3195,8 @@ export async function updateTransaction(
         // regular transactions, split parents, and split children as flat rows, so
         // the existence + is_parent + amount read is correct for every kind.
         const res = (await rawRunQuery(
-          q('transactions').options({ splits: 'all' }).filter({ id }).select(['id', 'is_parent', 'is_child', 'amount', 'category', 'parent_id'])
-        )) as { data?: Array<{ id: string; is_parent?: boolean; is_child?: boolean; amount?: number; category?: string | null; parent_id?: string | null }> };
+          q('transactions').options({ splits: 'all' }).filter({ id }).select(['id', 'is_parent', 'is_child', 'amount', 'category', 'parent_id', 'account', 'date', 'payee'])
+        )) as { data?: Array<{ id: string; is_parent?: boolean; is_child?: boolean; amount?: number; category?: string | null; parent_id?: string | null; account?: string | null; date?: string | null; payee?: string | null }> };
         return Array.isArray(res?.data) ? res.data : [];
       }, { retries: 2, backoffMs: 200 })
     );
@@ -3141,7 +3212,7 @@ export async function updateTransaction(
     const targetAccount = (fields as { account?: unknown } | null)?.account;
     if (typeof targetAccount === 'string') await assertAccountExists(targetAccount, UPDATE_UNKNOWN_ACCOUNT_DETAIL);
     // #747: an unknown payee or category id is refused here, before the split guards and any payee_name creation.
-    await assertTransactionReferencesExist(fields as any, UPDATE_UNKNOWN_REFERENCE_DETAIL);
+    const newPayee = await assertTransactionReferencesExist(fields as any, UPDATE_UNKNOWN_REFERENCE_DETAIL);
 
     // Split guards, BEFORE the raw write:
     //   (a) a CHILD cannot itself be split: upstream nests one level only.
@@ -3183,6 +3254,17 @@ export async function updateTransaction(
     if (!subs) {
       const splitRefusal = await splitAmountRefusal(q, id, row, fields);
       if (splitRefusal) throw new OutOfRangeRefusal(splitRefusal, id);
+    }
+
+    // #874: a transfer payee whose account already holds the other side is refused, before any payee creation.
+    if (opts.createCounterpart !== true) {
+      await assertNoExistingTransferCounterpart(q, id, {
+        account: fieldOr(fields, 'account', row.account),
+        date: fieldOr(fields, 'date', row.date),
+        amount: fieldOr(fields, 'amount', row.amount),
+        payee: row.payee,
+        is_parent: row.is_parent,
+      }, newPayee);
     }
 
     // #489: a converted parent keeps its old category upstream (the update path nulls a parent's
@@ -3254,7 +3336,7 @@ export async function updateTransaction(
  * passes can still overrun; the check runs between items.
  */
 export async function updateTransactionBatch(
-  updates: Array<{ id: string; fields: Partial<components['schemas']['Transaction']> | unknown }>
+  updates: Array<{ id: string; fields: Partial<components['schemas']['Transaction']> | unknown; createCounterpart?: boolean }>
 ): Promise<{ succeeded: { id: string }[]; failed: { id: string; error: string }[] }> {
   observability.incrementToolCall('actual.transactions.updateBatch').catch(() => {});
   // All updates share one queueWriteOperation → one init/sync/shutdown cycle (issue #79).
@@ -3279,7 +3361,7 @@ export async function updateTransactionBatch(
         // as "not found". Splits themselves stay unsupported in batch (FieldsSchema
         // strips `subtransactions`); this only ensures a split parent's OTHER fields
         // are updatable here.
-        const res = (await rawRunQuery(q('transactions').options({ splits: 'all' }).filter({ id: { $oneof: ids } }).select(['id', 'is_parent', 'is_child', 'amount', 'parent_id']))) as { data?: Array<{ id: string } & SplitMemberRow> };
+        const res = (await rawRunQuery(q('transactions').options({ splits: 'all' }).filter({ id: { $oneof: ids } }).select(['id', 'is_parent', 'is_child', 'amount', 'parent_id', 'account', 'date', 'payee']))) as { data?: Array<{ id: string } & SplitMemberRow & CounterpartRow> };
         return new Map((Array.isArray(res?.data) ? res.data : []).map((r) => [r.id, r] as const));
       }, { retries: 2, backoffMs: 200 })
     );
@@ -3291,7 +3373,9 @@ export async function updateTransactionBatch(
     let payeeListing: PayeeListingRow[] | undefined;
     // #748: amounts already sent in this batch, so a repeated id is judged against its current value.
     const writtenAmounts = new Map<string, number>();
-    for (const [position, { id, fields }] of updates.entries()) {
+    // #874: account, date and payee already written for an id, so a repeated id is checked on its current values.
+    const writtenRows = new Map<string, CounterpartRow>();
+    for (const [position, { id, fields, createCounterpart }] of updates.entries()) {
       if (!existing.has(id)) {
         failed.push({ id, error: `Transaction "${id}" not found. Use actual_transactions_get to list transactions.` });
         continue;
@@ -3307,10 +3391,22 @@ export async function updateTransactionBatch(
         const targetAccount = (fields as { account?: unknown } | null)?.account;
         if (typeof targetAccount === 'string') await assertAccountExists(targetAccount, UPDATE_UNKNOWN_ACCOUNT_DETAIL);
         // #747: same for an unknown payee or category id, one listing per kind for the batch.
-        await assertTransactionReferencesExist(fields as any, UPDATE_UNKNOWN_REFERENCE_DETAIL);
+        const newPayee = await assertTransactionReferencesExist(fields as any, UPDATE_UNKNOWN_REFERENCE_DETAIL);
         // #748: same split-total rule as updateTransaction, per item (a batch cannot carry subtransactions).
         const splitRefusal = await splitAmountRefusal(q, id, { ...existing.get(id)!, amount: writtenAmounts.get(id) ?? existing.get(id)!.amount }, fields, writtenAmounts);
         if (splitRefusal) throw new OutOfRangeRefusal(splitRefusal, id);
+        // #874: same transfer counterpart rule as updateTransaction, on this id's current values.
+        const stored = { ...existing.get(id)!, ...writtenRows.get(id) };
+        const current = { ...stored, amount: writtenAmounts.get(id) ?? stored.amount };
+        if (createCounterpart !== true) {
+          await assertNoExistingTransferCounterpart(q, id, {
+            account: fieldOr(fields, 'account', current.account),
+            date: fieldOr(fields, 'date', current.date),
+            amount: fieldOr(fields, 'amount', current.amount),
+            payee: current.payee,
+            is_parent: current.is_parent,
+          }, newPayee);
+        }
         let payload = fields;
         if ((fields as { payee_name?: unknown } | null)?.payee_name !== undefined) {
           payeeListing ??= [...await withConcurrency(() =>
@@ -3323,6 +3419,13 @@ export async function updateTransactionBatch(
         );
         const sentAmount = (fields as { amount?: unknown } | null)?.amount;
         if (typeof sentAmount === 'number') writtenAmounts.set(id, sentAmount);
+        const sent = payload as { account?: string | null; date?: string | null; payee?: string | null } | null;
+        writtenRows.set(id, {
+          ...writtenRows.get(id),
+          ...(sent && 'account' in sent ? { account: sent.account } : {}),
+          ...(sent && 'date' in sent ? { date: sent.date } : {}),
+          ...(sent && 'payee' in sent ? { payee: sent.payee } : {}),
+        });
         succeeded.push({ id });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

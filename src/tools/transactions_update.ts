@@ -42,6 +42,8 @@ const InputSchema = z.object({
     // #815: an update that changes nothing is refused instead of reported as a success.
     .refine((v) => hasFieldToChange(v, ''), { message: TX_UPDATE_NEEDS_A_FIELD })
     .describe('Fields to update'),
+  // #874: opt-in to upstream's behaviour (a new counterpart row) when the other account may already hold it.
+  create_counterpart: z.boolean().optional().describe('true: add the transfer row anyway'),
 });
 
 
@@ -53,11 +55,12 @@ const tool: ToolDefinition = {
     'it is split in place, keeping its id and import fields, and the result lists the new child ids. ' +
     'The parent\'s own category is cleared; a child that names no category inherits it. ' +
     'An unknown payee or category id is refused and nothing is changed. ' +
-    'On a split, changing the parent amount or a child amount alone is refused unless the children still sum to the parent; send subtransactions instead.',
+    'On a split, changing the parent amount or a child amount alone is refused unless the children still sum to the parent; send subtransactions instead. ' +
+    'A transfer payee is refused when its account already has an unlinked row of the opposite amount within 7 days, since a second row would be added there; create_counterpart: true adds it anyway.',
   inputSchema: InputSchema,
   call: async (args: unknown, _meta?: unknown) => {
     const input = InputSchema.parse(args || {});
-    const split = (await adapter.updateTransaction(input.id, input.fields))?.split;
+    const split = (await adapter.updateTransaction(input.id, input.fields, { createCounterpart: input.create_counterpart }))?.split;
     // #489: name the children only when a split was CREATED, so the common edit keeps its shape.
     return split ? { success: true, split } : { success: true };
   },
