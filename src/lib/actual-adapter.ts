@@ -3119,6 +3119,11 @@ async function splitAmountRefusal(q: any, id: string, row: SplitMemberRow, field
  * amount of 0 and the row's own account's transfer payee are skipped. An update that keeps the row's
  * current transfer payee is skipped too: an unlinked row cannot already hold one through this server
  * (setting it links a counterpart), so a later edit such as a notes change has nothing to guard.
+ * In a batch the candidate scan reads the database only: an EARLIER item that moves a row of the
+ * other account into or out of the match (amount, date, account) may not be visible yet, since raw
+ * writes land late. Kept deliberately (PR #875 review): it needs one batch that both reshapes the
+ * other account's row and links to it, and the worst outcome is the pre-#874 duplicate or a refusal
+ * that create_counterpart overrides. An overlay like readSplitFamily's would also need transfer_id.
  */
 const COUNTERPART_WINDOW_DAYS = 7;
 const COUNTERPART_LISTED = 5;
