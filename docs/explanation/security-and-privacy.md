@@ -583,8 +583,8 @@ environment, if a new secret appears without being classified, or if a gated job
 a dispatch input into a `run:` script (the `docker_tag_suffix` input now reaches the shell
 through `env:` and must match `^[A-Za-z0-9._-]{1,64}$`).
 
-A deployment policy is only as strong as the refs it names, so two more rulesets protect them,
-each with the same two bypass actors as `main` (repository admin role and App 2603676,
+A deployment policy is only as strong as the refs it names, so more rulesets protect them.
+Rulesets 3 and 4 have the same two bypass actors as `main` (repository admin role and App 2603676,
 `bypass_mode: always`):
 
 3. **`develop: restrict pushes #694`**: `update`, `deletion` and `non_fast_forward` on
@@ -592,6 +592,16 @@ each with the same two bypass actors as `main` (repository admin role and App 26
 4. **`tags: restrict release tags #694`**: `creation`, `update` and `deletion` on
    `refs/tags/v*`, so only the release paths can create the tag that unlocks both
    environments.
+5. **`develop: no deletion, no bypass (auto-delete guard)`** (added 2026-12-04): only the
+   `deletion` rule on `refs/heads/develop`, with NO bypass actors, the same pattern as ruleset 1
+   for `main`. The repository setting "Automatically delete head branches" is on since
+   2026-12-03, and it deletes a merged pull request's head branch whenever the merger can
+   bypass a deletion rule. The admin role bypasses ruleset 3, so a pull request with `develop`
+   as its head, merged by the admin, would have deleted `develop` (and GitHub retargets open
+   pull requests based on a deleted branch). Rulesets layer and the most restrictive applies, so
+   this one makes the deletion refused for everyone while the push bypass in ruleset 3 stays.
+   Never test it by deleting `develop`; read it back with `gh api
+   repos/agigante80/actual-mcp-server/rules/branches/develop`.
 
 Never delete either environment: it deletes the secrets in it, and a job naming a missing
 environment recreates it with no policy. To roll back after the secrets moved, restore the credentials first,
