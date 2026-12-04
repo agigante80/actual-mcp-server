@@ -1823,6 +1823,69 @@ payee: payee.id,
     }
   });
 
+  // #874: an update that sets another account's transfer payee on an unlinked row is refused when that
+  // account already has an unlinked row of the opposite amount within 7 days (upstream would add a
+  // second one); create_counterpart: true adds the row anyway. Both rows are made here and every row in
+  // either account is deleted at the end (the transfer row first, which takes its mirror with it).
+  test('manage_transactions update and update_batch - ERROR: a transfer payee that would duplicate an existing row is refused, create_counterpart adds it (#874)', async ({ mcp, makeAccount }) => {
+    const accountA = await makeAccount();
+    const accountB = await makeAccount();
+    const transferPayee = await transferPayeeOf(mcp, accountB.id);
+    const rowsIn = async (accountId: string) => {
+      const out = await mcp.call('run_query', { query: `SELECT id, payee, transfer_id FROM transactions WHERE account = '${accountId}'` });
+      return (Array.isArray(out) ? out : (out?.data ?? out?.result?.data ?? [])) as any[];
+    };
+    const notesA = `E2E-Dup874-A-${uniqueSuffix()}`;
+    const notesB = `E2E-Dup874-B-${uniqueSuffix()}`;
+    const notesFar = `E2E-Dup874-Far-${uniqueSuffix()}`;
+    const notesC = `E2E-Dup874-C-${uniqueSuffix()}`;
+    try {
+      await mcp.call('manage_transactions', { action: 'create', account: accountA.id, date: '2018-08-01', amount: -4321, notes: notesA });
+      await mcp.call('manage_transactions', { action: 'create', account: accountB.id, date: '2018-08-03', amount: 4321, notes: notesB });
+      // 9 days out: outside the 7 day window, so it must not be counted (a window that drops $lte would list it).
+      await mcp.call('manage_transactions', { action: 'create', account: accountB.id, date: '2018-08-10', amount: 4321, notes: notesFar });
+      // An unrelated row that the batch updates after the refused item, to show the batch goes on.
+      await mcp.call('manage_transactions', { action: 'create', account: accountA.id, date: '2018-08-01', amount: -11, notes: notesC });
+      const [rowA] = await idsWithNotes(mcp, notesA);
+      const [rowB] = await idsWithNotes(mcp, notesB);
+      const [rowFar] = await idsWithNotes(mcp, notesFar);
+      const [rowC] = await idsWithNotes(mcp, notesC);
+      expect(rowA && rowB && rowFar && rowC, 'every seeded row exists').toBeTruthy();
+      const idsInB = async () => (await rowsIn(accountB.id)).map((r: any) => r.id).sort();
+      const expected = `Account "${accountB.id}" already has 1 unlinked transaction(s) of 4321 within 7 days of 2018-08-01: ${rowB} on 2018-08-03. Setting this transfer payee would add a new row there and duplicate it. Nothing was changed. To add the new row anyway, pass create_counterpart: true.`;
+
+      const single = await refusal(() => mcp.call('manage_transactions', { action: 'update', id: rowA, payee: transferPayee }));
+      expect(single).toContain(expected);
+      expect(single).not.toContain(rowFar);
+      expect(await idsInB(), 'a refused update adds no row').toEqual([rowB, rowFar].sort());
+      expect((await rowsIn(accountA.id)).find((r: any) => r.id === rowA)?.payee ?? null).toBeNull();
+
+      const batch = (await mcp.call('manage_transactions', { action: 'update_batch', updates: [
+        { id: rowA, fields: { payee: transferPayee } },
+        { id: rowC, fields: { amount: -12 } },
+      ] })) as any;
+      expect(batch.successCount).toBe(1);
+      expect(batch.failed).toHaveLength(1);
+      expect(batch.failed?.[0]?.id).toBe(rowA);
+      expect(String(batch.failed?.[0]?.error)).toContain(expected);
+      expect(await idsInB(), 'a refused batch item adds no row').toEqual([rowB, rowFar].sort());
+      const amountC = await mcp.call('run_query', { query: `SELECT amount FROM transactions WHERE id = '${rowC}'` });
+      const cRows = (Array.isArray(amountC) ? amountC : (amountC?.data ?? amountC?.result?.data ?? [])) as any[];
+      expect(cRows[0]?.amount, 'the item after the refused one is applied').toBe(-12);
+
+      await mcp.call('manage_transactions', { action: 'update', id: rowA, payee: transferPayee, create_counterpart: true });
+      const updated = (await rowsIn(accountA.id)).find((r: any) => r.id === rowA);
+      expect(updated?.payee).toBe(transferPayee);
+      expect(updated?.transfer_id, 'the opted-in update links a new row').toBeTruthy();
+      expect(await idsInB()).toEqual([rowB, rowFar, updated.transfer_id].sort());
+    } finally {
+      for (const id of await idsWithNotes(mcp, notesA)) await mcp.call('manage_transactions', { action: 'delete', id }).catch(() => undefined); // the mirror may share the notes and go with it
+      for (const acct of [accountA.id, accountB.id]) {
+        for (const r of await rowsIn(acct)) await mcp.call('manage_transactions', { action: 'delete', id: r.id });
+      }
+    }
+  });
+
   // #752: a payee_name shared by two payees is refused on create and import and writes nothing. The
   // two payees come from the fixture (each registers its own deletion); a single-match name is the
   // positive control and its payee is read back by id.
@@ -6601,6 +6664,51 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
       expect(rows, 'a refused create must not write a row in either account').toEqual([]);
     } finally {
       for (const r of await rowsOf(`SELECT id FROM transactions WHERE notes = '${notes}'`)) await mcp.call('manage_transactions', { action: 'delete', id: r.id });
+    }
+  });
+
+  // #874: the legacy update tools refuse a transfer payee that would duplicate an existing row in the
+  // other account, and create_counterpart: true adds the row anyway.
+  test('actual_transactions_update and _update_batch - ERROR: a transfer payee that would duplicate an existing row is refused, create_counterpart adds it (#874)', async ({ mcp, makeAccount }) => {
+    const accountA = await makeAccount();
+    const accountB = await makeAccount();
+    const all = (await mcp.call('list_entities', { type: 'payee' })) as any;
+    const list = (Array.isArray(all) ? all : (all?.payees ?? all?.result ?? [])) as any[];
+    const transferPayee = list.find((p: any) => p?.transfer_acct === accountB.id)?.id;
+    expect(transferPayee, 'the transfer payee of the account').toBeTruthy();
+    const rowsOf = async (query: string) => {
+      const out = await mcp.call('run_query', { query });
+      return (Array.isArray(out) ? out : (out?.data ?? out?.result?.data ?? [])) as any[];
+    };
+    const rowsIn = (accountId: string) => rowsOf(`SELECT id, payee, transfer_id FROM transactions WHERE account = '${accountId}'`);
+    const notesA = `E2E-LegacyDup874-A-${uniqueSuffix()}`;
+    const notesB = `E2E-LegacyDup874-B-${uniqueSuffix()}`;
+    try {
+      await mcp.call('actual_transactions_create', { account: accountA.id, date: '2018-08-01', amount: -4321, notes: notesA });
+      await mcp.call('actual_transactions_create', { account: accountB.id, date: '2018-08-08', amount: 4321, notes: notesB });
+      const rowA = (await rowsOf(`SELECT id FROM transactions WHERE notes = '${notesA}'`))[0]?.id;
+      const rowB = (await rowsOf(`SELECT id FROM transactions WHERE notes = '${notesB}'`))[0]?.id;
+      expect(rowA && rowB, 'both seeded rows exist').toBeTruthy();
+      // 2018-08-08 is the inclusive 7-day edge.
+      const expected = `Account "${accountB.id}" already has 1 unlinked transaction(s) of 4321 within 7 days of 2018-08-01: ${rowB} on 2018-08-08.`;
+
+      const single = await refusal(() => mcp.call('actual_transactions_update', { id: rowA, fields: { payee: transferPayee } }));
+      expect(single).toContain(expected);
+      expect(single).toContain('pass create_counterpart: true');
+      const batch = (await mcp.call('actual_transactions_update_batch', { updates: [{ id: rowA, fields: { payee: transferPayee } }] })) as any;
+      expect(batch.successCount).toBe(0);
+      expect(String(batch.failed?.[0]?.error)).toContain(expected);
+      expect((await rowsIn(accountB.id)).map((r: any) => r.id), 'a refused update adds no row').toEqual([rowB]);
+
+      await mcp.call('actual_transactions_update', { id: rowA, fields: { payee: transferPayee }, create_counterpart: true });
+      const updated = (await rowsIn(accountA.id)).find((r: any) => r.id === rowA);
+      expect(updated?.payee).toBe(transferPayee);
+      expect((await rowsIn(accountB.id)).map((r: any) => r.id).sort()).toEqual([rowB, updated?.transfer_id].sort());
+    } finally {
+      for (const r of await rowsOf(`SELECT id FROM transactions WHERE notes = '${notesA}'`)) await mcp.call('manage_transactions', { action: 'delete', id: r.id }).catch(() => undefined); // the mirror may share the notes and go with it
+      for (const acct of [accountA.id, accountB.id]) {
+        for (const r of await rowsIn(acct)) await mcp.call('manage_transactions', { action: 'delete', id: r.id });
+      }
     }
   });
 

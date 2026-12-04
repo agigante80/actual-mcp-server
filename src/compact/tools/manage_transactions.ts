@@ -41,6 +41,8 @@ const notes = z.string().nullable().optional().describe('Notes; "#word" tags it.
 const cleared = z.boolean().nullable().optional().describe('Cleared flag.');
 const importedId = z.string().nullable().optional().describe('Source id.');
 const reconciled = z.boolean().nullable().optional().describe('Reconciled flag.');
+// #874: opt-in to the upstream behaviour of adding a new counterpart row for a transfer payee.
+const createCounterpart = z.boolean().optional().describe('Add a transfer row anyway.');
 const subtransactions = z.array(z.looseObject({ amount: z.number() })).optional().describe('Split {amount, category?, notes?}; cents sum to amount.');
 
 /** The real, strict per-key schemas the light published ones stand in for. */
@@ -60,6 +62,7 @@ const REAL: Readonly<Record<string, z.ZodType>> = {
 const BATCH_ITEM = z
   .object({
     id: CommonSchemas.transactionId,
+    create_counterpart: z.boolean().optional(),
     fields: z
       .object({
         account: CommonSchemas.accountId.optional(),
@@ -197,6 +200,7 @@ const updateFields = asFields(
       cleared,
       reconciled,
       subtransactions,
+      create_counterpart: createCounterpart,
     })
     .superRefine((value, ctx) => {
       const v = value as Record<string, unknown>;
@@ -207,7 +211,9 @@ const updateFields = asFields(
         if (v[key] === null) issue(ctx, key, 'cannot be null; omit it to leave it unchanged');
       }
       // The refine runs inside planCall's `.strict()`; the unit test proves it survives that.
-      if (!hasFieldToChange(v)) issue(ctx, 'id', TX_UPDATE_NEEDS_A_FIELD);
+      // #874: create_counterpart is an option, not a field to change.
+      const { create_counterpart: _option, ...changed } = v;
+      if (!hasFieldToChange(changed)) issue(ctx, 'id', TX_UPDATE_NEEDS_A_FIELD);
     }),
 );
 
@@ -257,8 +263,8 @@ function describe(ctx: DescriptionContext): string {
     (pointers.length > 0 ? `${pointers.join('; ').replace(/^./, (c) => c.toUpperCase())}. ` : '') +
     'Cents are integers, outflows negative; dates YYYY-MM-DD. Other fields are refused. ' +
     (a('create') ? 'create: account, date, amount; optional payee, payee_name, notes, category, cleared, imported_id, subtransactions. ' : '') +
-    (a('update') ? 'update: id and at least one of account, date, amount, payee, payee_name, imported_payee, category, notes, imported_id, cleared, reconciled, subtransactions; null clears payee, category or notes. ' : '') +
-    (a('update_batch') ? 'update_batch: updates (1 to 50), NOT atomic, reported per item, no splits. ' : '') +
+    (a('update') ? 'update: id and at least one of account, date, amount, payee, payee_name, imported_payee, category, notes, imported_id, cleared, reconciled, subtransactions; null clears payee, category or notes. A transfer payee is refused if its account has an unlinked opposite row within 7 days; create_counterpart: true overrides. ' : '') +
+    (a('update_batch') ? 'update_batch: updates (1 to 50), items may set create_counterpart, NOT atomic, reported per item, no splits. ' : '') +
     (a('delete') ? 'delete: id; DESTRUCTIVE, permanent, balances change, cannot be undone. ' : '') +
     (a('import') ? 'import: account_id, txs; matched like a bank import (rules applied; duplicates by imported_id or same amount within 7 days). ' : '') +
     (a('merge') ? 'merge: ids (two); DESTRUCTIVE, keeps one row by the upstream rule, deletes the other, cannot be undone. ' : '') +
@@ -277,7 +283,7 @@ export const manageTransactions: CompactToolSpec = {
   selector: 'action',
   actions: new Map<string, CompactActionRow>([
     ['create', { legacy: 'actual_transactions_create', fields: createFields }],
-    ['update', { legacy: 'actual_transactions_update', fields: updateFields, wrap: { into: 'fields', top: ['id'] } }],
+    ['update', { legacy: 'actual_transactions_update', fields: updateFields, wrap: { into: 'fields', top: ['id', 'create_counterpart'] } }],
     ['update_batch', { legacy: 'actual_transactions_update_batch', fields: z.object({ updates }) }],
     ['delete', { legacy: 'actual_transactions_delete', fields: deleteFields }],
     ['import', { legacy: 'actual_transactions_import', fields: importFields, rename: { account_id: 'accountId' } }],

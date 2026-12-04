@@ -82,7 +82,7 @@ On `manage_accounts` and `manage_categories`, `entity` is required for `create`,
 | `actual_transactions_summary_by_category` | `summarize_transactions` (`report: "by_category"`) | `start_date` is sent as `startDate`; `end_date` is sent as `endDate`; `account_id` is sent as `accountId`; `include_income` is sent as `includeIncome` |
 | `actual_transactions_summary_by_payee` | `summarize_transactions` (`report: "by_payee"`) | `start_date` is sent as `startDate`; `end_date` is sent as `endDate`; `account_id` is sent as `accountId` |
 | `actual_transactions_uncategorized` | `search_transactions` (`by: "uncategorized"`) | `start_date` is sent as `startDate`; `end_date` is sent as `endDate`; `account_id` is sent as `accountId`; `include_transactions` is sent as `includeTransactions` |
-| `actual_transactions_update` | `manage_transactions` (`action: "update"`) | keys other than `id` are sent under `fields` |
+| `actual_transactions_update` | `manage_transactions` (`action: "update"`) | keys other than `id`, `create_counterpart` are sent under `fields` |
 | `actual_transactions_update_batch` | `manage_transactions` (`action: "update_batch"`) | none |
 | `actual_transfers_create` | `manage_transactions` (`action: "transfer"`) | none |
 | `actual_server_info` | `get_context` (`topic: "server"`) | none |
