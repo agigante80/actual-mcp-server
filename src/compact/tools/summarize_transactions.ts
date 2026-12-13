@@ -87,7 +87,7 @@ export const summarizeTransactions: CompactToolSpec = {
     'A parameter the chosen `report` does not take is refused by name. Amounts are integer cents; dates YYYY-MM-DD. by_category, by_payee and balance are signed (outflows negative); grouped, account_flow and recurring give outflows as positive amounts. by_category and by_payee include transfers; grouped leaves them out by default, account_flow keeps them apart.\n' +
     'by_category: start_date (default first day of the current month), end_date (default today), account_id, include_income.\n' +
     'by_payee: start_date, end_date (same defaults), account_id, limit (default 50); largest spending first, limit keeps the top, totalAmount sums them.\n' +
-    'grouped: requires start_date, end_date, group_by; optional account_ids, category_ids, category_group_ids, payee_ids, include_income, exclude_transfers (default true).\n' +
+    'grouped: requires start_date, end_date, group_by; optional account_ids, category_ids, category_group_ids, payee_ids, include_income, exclude_transfers (default true); off-budget accounts count only when named in account_ids.\n' +
     'account_flow: requires start_date, end_date, account_ids.\n' +
     'recurring: start_date or months, account_ids, min_occurrences, include_inactive.\n' +
     'balance: requires account_id; optional cutoff date.\n' +

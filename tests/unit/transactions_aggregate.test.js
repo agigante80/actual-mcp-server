@@ -133,6 +133,33 @@ check('multi-dimension groupBy [month, category] keys each group distinctly', ()
   assert.strictEqual(r.groups.length, 2, 'food expense and salary income are distinct groups');
 });
 
+// Off-budget accounts (investments, loans) carry no categories. Counting their rows put
+// investment movements in the uncategorized group as if they were spending.
+function offBudgetSnapshot() {
+  return {
+    ...baseSnapshot([
+      { id: 'on-food', date: '2025-01-05', amount: -2000, account: 'acc-1', category: 'cat-food' },
+      { id: 'off-buy', date: '2025-01-06', amount: -50000, account: 'acc-inv' },
+      { id: 'off-int', date: '2025-01-07', amount: 1200, account: 'acc-inv-num' },
+    ]),
+    accounts: [...accounts, { id: 'acc-inv', name: 'Brokerage', offbudget: true }, { id: 'acc-inv-num', name: 'Pension', offbudget: 1 }],
+  };
+}
+
+check('off-budget accounts are left out when no accountIds is given', () => {
+  const r = aggregateTransactions(offBudgetSnapshot(), { ...dateRange, groupBy: ['account'], includeIncome: true, excludeTransfers: true });
+  assert.deepStrictEqual(r.groups.map((g) => g.accountId), ['acc-1'], 'only the on-budget account is grouped');
+  assert.strictEqual(r.totals.expenseOutflow, 2000, 'the brokerage purchase is not spending');
+  assert.strictEqual(r.totals.uncategorizedInflows, 0, 'the pension interest (offbudget stored as 1) is not an uncategorized inflow');
+  assert.strictEqual(r.totals.transactionCount, 1);
+});
+
+check('NEGATIVE: an off-budget account named in accountIds is still counted', () => {
+  const r = aggregateTransactions(offBudgetSnapshot(), { ...dateRange, groupBy: ['account'], accountIds: ['acc-inv'], includeIncome: true, excludeTransfers: true });
+  assert.deepStrictEqual(r.groups.map((g) => g.accountId), ['acc-inv'], 'the named off-budget account is grouped');
+  assert.strictEqual(r.totals.expenseOutflow, 50000);
+});
+
 console.log('\n[transactions-aggregate] tool surface (#388 resolveFilterId + validation)');
 
 // Stub the adapter read so the tool runs offline; resolveFilterId then resolves against the

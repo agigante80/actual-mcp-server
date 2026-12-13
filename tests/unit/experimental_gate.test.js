@@ -258,7 +258,10 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // to 171497).
 // #874 (transfer payee duplicate guard, create_counterpart) grows every surface on purpose: legacy
 // 127058 to 127572, compact 44440 to 44680, all 171497 to 172251 (see tools_list_size_budget.test.js).
-const DEFAULT_BYTES = { legacy: 127572, compact: 44680, all: 172251 };
+// Off-budget accounts left out of actual_transactions_aggregate grow every surface on purpose
+// (description text only): legacy 127572 to 127635, compact 44680 to 44738, all 172251 to 172372
+// (see tools_list_size_budget.test.js).
+const DEFAULT_BYTES = { legacy: 127635, compact: 44738, all: 172372 };
 const DEFAULT_COUNT = { legacy: 85, compact: 15, all: 100 };
 const LIST_ENTITIES_DEFAULT_BYTES = 3900;
 

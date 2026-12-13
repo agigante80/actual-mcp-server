@@ -238,6 +238,10 @@ function groupingFields(transaction: AnalysisTransaction, dimensions: GroupDimen
 function matchesFilters(transaction: AnalysisTransaction, input: AggregateInput, maps: Maps): boolean {
   if (transaction.date < input.startDate || transaction.date > input.endDate) return false;
   if (input.accountIds && !input.accountIds.includes(transaction.account)) return false;
+  // Off-budget accounts (investments, loans, assets) carry no categories, so their movements are not
+  // spending: Actual's own budget leaves them out. Without an account filter they would land in the
+  // uncategorized group as if they were expenses. Naming an off-budget account in accountIds keeps it.
+  if (!input.accountIds && isOffBudget(maps.accounts.get(transaction.account))) return false;
   if (input.categoryIds && (!transaction.category || !input.categoryIds.includes(transaction.category))) return false;
   if (input.payeeIds && (!transaction.payee || !input.payeeIds.includes(transaction.payee))) return false;
   if (input.categoryGroupIds) {
@@ -245,6 +249,10 @@ function matchesFilters(transaction: AnalysisTransaction, input: AggregateInput,
     if (!groupId || !input.categoryGroupIds.includes(groupId)) return false;
   }
   return true;
+}
+
+function isOffBudget(account: AnalysisAccount | undefined): boolean {
+  return account?.offbudget === true || account?.offbudget === 1;
 }
 
 function addAggregate(target: AggregateValues, source: AggregateValues): void {
