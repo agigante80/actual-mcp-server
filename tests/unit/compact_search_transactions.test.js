@@ -159,9 +159,9 @@ await check('published schema: flat object, by required, no oneOf or anyOf, ever
   assert.ok(/d\{4\}-/.test(js.properties.start_date.pattern), 'dates keep the YYYY-MM-DD pattern');
   assert.strictEqual(js.properties.limit.type, 'integer');
 });
-await check('#755: the description names hasMore and says count and totalAmount cover the returned rows', () => {
-  assert.ok(spec.description.includes('{ transactions, count, totalAmount, hasMore } for amount, category, month, payee'));
-  assert.ok(/hasMore: more exist; count and totalAmount cover returned rows/.test(spec.description));
+await check('#755: the description names hasMore and says count and totalAmount cover the returned rows, matchCount and matchTotalAmount every match', () => {
+  assert.ok(spec.description.includes('{ transactions, count, totalAmount, hasMore, matchCount, matchTotalAmount } for amount, category, month, payee'));
+  assert.ok(/hasMore: more exist; count and totalAmount cover returned rows, matchCount and matchTotalAmount every match/.test(spec.description));
 });
 await check('description: Returns, every action, siblings, no legacy name', () => {
   for (const w of ['Returns', 'summarize_transactions', 'list_entities', 'run_query', 'account:', 'filter:', 'amount:', 'category:', 'month:', 'payee:', 'uncategorized:']) assert.ok(spec.description.includes(w), w);

@@ -126,7 +126,10 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 //   the ticket, gate round 2, as #639 did), so manage_transactions is now 4,082 bytes (3,842
 //   before) and the PER-TOOL ceiling is raised from 3,900 to that heaviest entry plus 8. Each total
 //   ceiling here is the measured total plus 8.
-const TOTAL_CEILING = 127580;
+//   matchCount and matchTotalAmount on the four limited searches: the legacy search descriptions say
+//   the two fields cover every match (description text only). The default list is 127,875 bytes
+//   (127,572 before, 303 added), and the ceiling is that plus 8. Every per-tool ceiling is unchanged.
+const TOTAL_CEILING = 127883;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -150,7 +153,9 @@ const PER_TOOL_CEILING = 4090;
 // clause) and the per-tool ceiling are unchanged.
 // #874 (transfer payee duplicate guard, see TOTAL_CEILING): with the feature on, 89 tools, 136,285
 // bytes (135,771 before, 514 added); the ceiling is that plus 8.
-const EXPERIMENTAL_TOTAL_CEILING = 136293;
+// matchCount and matchTotalAmount on the limited searches (see TOTAL_CEILING): with the feature on,
+// 89 tools, 136,588 bytes (136,285 before, 303 added); the ceiling is that plus 8.
+const EXPERIMENTAL_TOTAL_CEILING = 136596;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -169,7 +174,10 @@ const EXPERIMENTAL_TOTAL_CEILING = 136293;
 // compact total at 46,033 bytes with it published (44,440 default, unchanged); the ceiling is that plus 8.
 // #874 (transfer payee duplicate guard, see TOTAL_CEILING) measured the compact total at 46,271 bytes
 // with the feature published (46,031 before, 240 added, all in manage_transactions); the ceiling is that plus 8.
-const COMPACT_TOTAL_CEILING = 46279;
+// matchCount and matchTotalAmount on the limited searches (see TOTAL_CEILING) measured the compact
+// total at 46,346 bytes with the feature published (46,271 before, 75 added in search_transactions);
+// the ceiling is that plus 8.
+const COMPACT_TOTAL_CEILING = 46354;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 

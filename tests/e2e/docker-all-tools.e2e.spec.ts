@@ -4594,6 +4594,33 @@ test.describe('Docker E2E - compact search_transactions and summarize_transactio
     expect(whole.truncated).toBe(false);
   });
 
+  // matchCount and matchTotalAmount cover every match, so a total never depends on `limit`. Three
+  // seeded rows of -1357 in one account: limit 1 returns one row but still reports all three and
+  // their sum; an unknown category reports zero. Asserted on this account only.
+  test('search_transactions - matchCount and matchTotalAmount cover every match whatever the limit', async ({ mcp, makeAccount, makeCategory, makePayee, makeTransaction }) => {
+    const account = await makeAccount();
+    const category = await makeCategory();
+    const payee = await makePayee();
+    for (let i = 0; i < 3; i++) await makeTransaction({ account, amount: -1357, category: category.id, payee: payee.id });
+    const { start, end } = range();
+    const routes: Record<string, unknown>[] = [
+      { by: 'amount', account_id: account.id, absolute_amount: 1357 },
+      { by: 'category', category_name: category.name, start_date: start, end_date: end, account_id: account.id },
+      { by: 'month', month: currentMonth(), account_id: account.id },
+      { by: 'payee', payee_name: payee.name, start_date: start, end_date: end, account_id: account.id },
+    ];
+    for (const route of routes) {
+      const cut = await mcp.call('search_transactions', { ...route, limit: 1 });
+      expect([cut.count, cut.totalAmount], `${route.by} limit 1 page`).toEqual([1, -1357]);
+      expect([cut.matchCount, cut.matchTotalAmount], `${route.by} limit 1 matches`).toEqual([3, -4071]);
+      const whole = await mcp.call('search_transactions', { ...route, limit: 100 });
+      expect([whole.count, whole.totalAmount], `${route.by} limit 100 page`).toEqual([3, -4071]);
+      expect([whole.matchCount, whole.matchTotalAmount], `${route.by} limit 100 matches`).toEqual([3, -4071]);
+    }
+    const unknown = await mcp.call('search_transactions', { by: 'category', category_name: `${category.name}-nope`, start_date: start, end_date: end });
+    expect([unknown.count, unknown.matchCount, unknown.matchTotalAmount]).toEqual([0, 0, 0]);
+  });
+
   test('search_transactions - by uncategorized', async ({ mcp, makeAccount, makeTransaction }) => {
     const account = await makeAccount();
     await makeTransaction({ account, amount: -999 });
@@ -7028,6 +7055,30 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     expect([cutEntities.count, cutEntities.total, cutEntities.truncated]).toEqual([2, 3, true]);
     const wholeEntities = await mcp.call('actual_entities_search', { type: 'payees', query: token.toLowerCase(), matchType: 'contains', limit: 50 });
     expect([wholeEntities.count, wholeEntities.total, wholeEntities.truncated]).toEqual([3, 3, false]);
+  });
+
+  // The legacy searches carry matchCount and matchTotalAmount over every match, whatever the limit.
+  test('legacy searches - matchCount and matchTotalAmount cover every match whatever the limit', async ({ mcp, makeAccount, makeCategory, makePayee, makeTransaction }) => {
+    const account = await makeAccount();
+    const category = await makeCategory();
+    const payee = await makePayee();
+    for (let i = 0; i < 3; i++) await makeTransaction({ account, amount: -2468, category: category.id, payee: payee.id });
+    const start = `${currentMonth()}-01`;
+    const end = today();
+    const calls: [string, Record<string, unknown>][] = [
+      ['actual_transactions_search_by_amount', { absoluteAmount: 2468, accountId: account.id }],
+      ['actual_transactions_search_by_category', { categoryName: category.name, startDate: start, endDate: end, accountId: account.id }],
+      ['actual_transactions_search_by_month', { month: currentMonth(), accountId: account.id }],
+      ['actual_transactions_search_by_payee', { payeeName: payee.name, startDate: start, endDate: end, accountId: account.id }],
+    ];
+    for (const [tool, args] of calls) {
+      const cut = await mcp.call(tool, { ...args, limit: 1 });
+      expect([cut.count, cut.totalAmount, cut.matchCount, cut.matchTotalAmount], `${tool} limit 1`).toEqual([1, -2468, 3, -7404]);
+      const whole = await mcp.call(tool, { ...args, limit: 100 });
+      expect([whole.count, whole.totalAmount, whole.matchCount, whole.matchTotalAmount], `${tool} limit 100`).toEqual([3, -7404, 3, -7404]);
+    }
+    const unknown = await mcp.call('actual_transactions_search_by_payee', { payeeName: `${payee.name}-nope` });
+    expect([unknown.count, unknown.matchCount, unknown.matchTotalAmount]).toEqual([0, 0, 0]);
   });
 
   test('actual_transactions_summary_by_category - answers', async ({ mcp }) => {
