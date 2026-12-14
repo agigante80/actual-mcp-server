@@ -7075,6 +7075,11 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     expect(named.groups.map((g) => g.accountId)).toEqual([account.id]);
     expect(named.totals.expenseOutflow).toBe(6543);
     expect(named.excludedOffBudget).toBeUndefined();
+    // NEGATIVE: an unknown account id is refused by name, never answered with an empty report
+    // that would look like an account with no activity.
+    const ghostId = '00000000-0000-4000-8000-000000000881';
+    await expect(mcp.call('actual_transactions_aggregate', { ...args, accountIds: [ghostId] }))
+      .rejects.toThrow(new RegExp(`Account "${ghostId}" not found`));
   });
 
   test('actual_transactions_summary_by_category - answers', async ({ mcp }) => {
