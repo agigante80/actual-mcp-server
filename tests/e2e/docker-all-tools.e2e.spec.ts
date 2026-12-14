@@ -2058,6 +2058,31 @@ payee: payee.id,
     expect(totals.transferInflow + totals.transferOutflow).toBe(0);
   });
 
+  // #881 (from PR #879 by @danielkuhnen): off-budget accounts (investments, loans) carry no
+  // categories, so counting their rows put an investment purchase in the uncategorized group as if
+  // it were spending. A fresh account holds one uncategorized purchase of -4321 and is then made
+  // off budget: grouped by account without account_ids it is absent and named in excludedOffBudget;
+  // named in account_ids it is counted exactly and nothing is reported as left out.
+  test('summarize_transactions grouped - leaves off-budget accounts out unless account_ids names them (#881)', async ({ mcp, makeAccount, makeTransaction }) => {
+    const account = await makeAccount();
+    await makeTransaction({ account, amount: -4321, date: today() });
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: account.id, offbudget: true });
+    const args = { report: 'grouped', start_date: today(), end_date: today(), group_by: 'account' };
+    type Agg = {
+      groups: { accountId?: string }[];
+      totals: { expenseOutflow: number };
+      excludedOffBudget?: { transactionCount: number; transferCount: number; accounts: { id: string; name: string }[] };
+    };
+    const unwrap = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as Agg;
+    const unnamed = unwrap(await mcp.call('summarize_transactions', args));
+    expect(unnamed.groups.map((g) => g.accountId)).not.toContain(account.id);
+    expect(unnamed.excludedOffBudget?.accounts.map((a) => a.id)).toContain(account.id);
+    const named = unwrap(await mcp.call('summarize_transactions', { ...args, account_ids: [account.id] }));
+    expect(named.groups.map((g) => g.accountId)).toEqual([account.id]);
+    expect(named.totals.expenseOutflow).toBe(4321);
+    expect(named.excludedOffBudget).toBeUndefined();
+  });
+
   // #424 NEGATIVE: a category NAME passed as categoryIds is refused with the resolved id (#388),
   // not silently ignored and not a bare "Invalid uuid".
   test('summarize_transactions grouped - ERROR: a category NAME filter is refused with the resolved id', async ({ mcp, makeCategoryGroup, makeCategory }) => {
@@ -7028,6 +7053,28 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     expect([cutEntities.count, cutEntities.total, cutEntities.truncated]).toEqual([2, 3, true]);
     const wholeEntities = await mcp.call('actual_entities_search', { type: 'payees', query: token.toLowerCase(), matchType: 'contains', limit: 50 });
     expect([wholeEntities.count, wholeEntities.total, wholeEntities.truncated]).toEqual([3, 3, false]);
+  });
+
+  // #881 (from PR #879 by @danielkuhnen): the legacy aggregate leaves off-budget accounts out
+  // unless accountIds names them, and names them in excludedOffBudget.
+  test('actual_transactions_aggregate - leaves off-budget accounts out unless accountIds names them (#881)', async ({ mcp, makeAccount, makeTransaction }) => {
+    const account = await makeAccount();
+    await makeTransaction({ account, amount: -6543, date: today() });
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: account.id, offbudget: true });
+    const args = { startDate: today(), endDate: today(), groupBy: 'account' };
+    type Agg = {
+      groups: { accountId?: string }[];
+      totals: { expenseOutflow: number };
+      excludedOffBudget?: { transactionCount: number; transferCount: number; accounts: { id: string; name: string }[] };
+    };
+    const unwrap = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as Agg;
+    const unnamed = unwrap(await mcp.call('actual_transactions_aggregate', args));
+    expect(unnamed.groups.map((g) => g.accountId)).not.toContain(account.id);
+    expect(unnamed.excludedOffBudget?.accounts.map((a) => a.id)).toContain(account.id);
+    const named = unwrap(await mcp.call('actual_transactions_aggregate', { ...args, accountIds: [account.id] }));
+    expect(named.groups.map((g) => g.accountId)).toEqual([account.id]);
+    expect(named.totals.expenseOutflow).toBe(6543);
+    expect(named.excludedOffBudget).toBeUndefined();
   });
 
   test('actual_transactions_summary_by_category - answers', async ({ mcp }) => {

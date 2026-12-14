@@ -276,5 +276,13 @@ await check('spending_patterns: zero-income line, empty-result line, one-month s
   assert.ok(!render({ end_month: '2015-01' }).includes('single month'));
 });
 
+// Review of #881: the grouped summary leaves off-budget accounts out by default, so step 1 tells the
+// model to report what excludedOffBudget names instead of silently dropping it.
+await check('step 1 reports accounts named in excludedOffBudget (#881)', () => {
+  const text = render({});
+  const step1 = text.slice(text.indexOf('\n1. '), text.indexOf('\n2. '));
+  assert.ok(step1.includes('If a result carries excludedOffBudget, off-budget accounts were left out of it: say which ones in the answer.'));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
