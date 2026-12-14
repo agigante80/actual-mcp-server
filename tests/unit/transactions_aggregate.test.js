@@ -133,6 +133,120 @@ check('multi-dimension groupBy [month, category] keys each group distinctly', ()
   assert.strictEqual(r.groups.length, 2, 'food expense and salary income are distinct groups');
 });
 
+console.log('\n[transactions-aggregate] off-budget accounts (#881, from PR #879)');
+
+// Off-budget accounts carry no categories, so their rows used to land in Uncategorized as spending.
+// `offbudget` comes from a raw query row, so both `true` and `1` must count as off budget.
+function offBudgetSnapshot(extra = []) {
+  return {
+    transactions: [
+      { id: 'o-food', date: '2025-01-05', amount: -2000, account: 'acc-1', category: 'cat-food' },
+      { id: 'o-buy', date: '2025-01-06', amount: -50000, account: 'acc-brk' },
+      { id: 'o-int', date: '2025-01-07', amount: 1200, account: 'acc-pen' },
+      { id: 'o-xout', date: '2025-01-08', amount: -10000, account: 'acc-1', transfer_id: 'o-xin' },
+      { id: 'o-xin', date: '2025-01-08', amount: 10000, account: 'acc-brk', transfer_id: 'o-xout' },
+      ...extra,
+    ],
+    accounts: [
+      { id: 'acc-1', name: 'Checking', offbudget: false },
+      { id: 'acc-brk', name: 'Brokerage', offbudget: true },
+      { id: 'acc-pen', name: 'Pension', offbudget: 1 },
+    ],
+    categories, categoryGroups, payees,
+  };
+}
+const offInput = { startDate: '2025-01-01', endDate: '2025-01-31', groupBy: ['category'], includeIncome: true, excludeTransfers: true };
+
+check('POSITIVE: off-budget rows are left out by default and named in excludedOffBudget', () => {
+  const r = aggregateTransactions(offBudgetSnapshot(), offInput);
+  assert.deepStrictEqual(r.groups.map((g) => [g.categoryId, g.expenseOutflow]), [['cat-food', 2000]]);
+  assert.strictEqual(r.totals.expenseOutflow, 2000);
+  assert.strictEqual(r.totals.uncategorizedInflows, 0);
+  assert.strictEqual(r.totals.transactionCount, 1);
+  assert.deepStrictEqual(r.excludedOffBudget, {
+    transactionCount: 2,
+    transferCount: 0,
+    accounts: [{ id: 'acc-brk', name: 'Brokerage' }, { id: 'acc-pen', name: 'Pension' }],
+  });
+});
+
+check('NEGATIVE: an off-budget account named in accountIds is counted, with no excludedOffBudget', () => {
+  const r = aggregateTransactions(offBudgetSnapshot(), { ...offInput, accountIds: ['acc-brk'] });
+  assert.strictEqual(r.totals.expenseOutflow, 50000);
+  assert.strictEqual(r.totals.transactionCount, 1);
+  assert.ok(!('excludedOffBudget' in r), 'nothing was left out for being off budget');
+});
+
+check('NEGATIVE: naming one on-budget account leaves the rest out as before, with no excludedOffBudget', () => {
+  const r = aggregateTransactions(offBudgetSnapshot(), { ...offInput, accountIds: ['acc-1'] });
+  assert.strictEqual(r.totals.expenseOutflow, 2000);
+  assert.ok(!('excludedOffBudget' in r));
+});
+
+check('POSITIVE: with excludeTransfers=false a transfer to an off-budget account shows only its on-budget leg', () => {
+  const r = aggregateTransactions(offBudgetSnapshot(), { ...offInput, excludeTransfers: false });
+  assert.strictEqual(r.totals.transferOutflow, 10000);
+  assert.strictEqual(r.totals.transferInflow, 0);
+  // Review of #881: the left-out leg is a transfer, so it is counted the way totals count one.
+  assert.strictEqual(r.excludedOffBudget.transactionCount, 2, 'transfer legs are not transactions, as in totals');
+  assert.strictEqual(r.excludedOffBudget.transferCount, 1, 'the off-budget transfer leg is reported as left out');
+});
+
+check('NEGATIVE: rows left out by another filter are not counted as off-budget exclusions', () => {
+  const r = aggregateTransactions(offBudgetSnapshot([
+    { id: 'o-old', date: '2024-12-31', amount: -700, account: 'acc-brk' },
+  ]), offInput);
+  assert.strictEqual(r.excludedOffBudget.transactionCount, 2, 'the out-of-range row and the excluded transfer leg are not counted');
+  assert.strictEqual(r.excludedOffBudget.transferCount, 0);
+});
+
+check('NEGATIVE: an off-budget income row skipped by includeIncome=false is not counted as an exclusion', () => {
+  const r = aggregateTransactions(offBudgetSnapshot([
+    { id: 'o-sal', date: '2025-01-09', amount: 9000, account: 'acc-pen', category: 'cat-inc' },
+  ]), { ...offInput, includeIncome: false });
+  assert.strictEqual(r.excludedOffBudget.transactionCount, 2);
+});
+
+check('POSITIVE: excludedOffBudget lists each account once, by name, then by id for equal names', () => {
+  const snap = offBudgetSnapshot([
+    { id: 'o-buy2', date: '2025-01-10', amount: -300, account: 'acc-brk' },
+    { id: 'o-twin', date: '2025-01-11', amount: -400, account: 'acc-a-twin' },
+  ]);
+  snap.accounts.push({ id: 'acc-a-twin', name: 'Brokerage', offbudget: true });
+  const r = aggregateTransactions(snap, offInput);
+  assert.strictEqual(r.excludedOffBudget.transactionCount, 4);
+  assert.deepStrictEqual(r.excludedOffBudget.accounts, [
+    { id: 'acc-a-twin', name: 'Brokerage' }, { id: 'acc-brk', name: 'Brokerage' }, { id: 'acc-pen', name: 'Pension' },
+  ]);
+});
+
+check('NEGATIVE: a row whose account is missing from the snapshot is still counted', () => {
+  const r = aggregateTransactions(baseSnapshot([
+    { id: 'o-ghost', date: '2025-01-10', amount: -700, account: 'acc-ghost' },
+  ]), { ...offInput, groupBy: ['account'] });
+  assert.strictEqual(r.totals.expenseOutflow, 700);
+  assert.ok(!('excludedOffBudget' in r), 'an unknown account is not assumed to be off budget');
+});
+
+check('NEGATIVE: offbudget false and 0 count as on budget; a closed off-budget account is still left out', () => {
+  const snap = offBudgetSnapshot([
+    { id: 'o-zero', date: '2025-01-10', amount: -800, account: 'acc-zero' },
+    { id: 'o-closed', date: '2025-01-11', amount: -900, account: 'acc-closed' },
+  ]);
+  snap.accounts.push({ id: 'acc-zero', name: 'Cash', offbudget: 0 }, { id: 'acc-closed', name: 'Old loan', offbudget: 1, closed: 1 });
+  const r = aggregateTransactions(snap, { ...offInput, groupBy: ['account'] });
+  assert.deepStrictEqual(r.groups.map((g) => [g.accountId, g.expenseOutflow]), [['acc-1', 2000], ['acc-zero', 800]]);
+  assert.deepStrictEqual(r.excludedOffBudget.accounts.map((a) => a.id), ['acc-brk', 'acc-closed', 'acc-pen']);
+});
+
+check('POSITIVE: with no off-budget rows the result carries no excludedOffBudget key', () => {
+  const r = aggregateTransactions(baseSnapshot([
+    { id: 'a', date: '2025-01-10', amount: -1000, account: 'acc-1', category: 'cat-food' },
+  ]), offInput);
+  assert.ok(!('excludedOffBudget' in r));
+  assert.strictEqual(r.totals.expenseOutflow, 1000);
+});
+
 console.log('\n[transactions-aggregate] tool surface (#388 resolveFilterId + validation)');
 
 // Stub the adapter read so the tool runs offline; resolveFilterId then resolves against the

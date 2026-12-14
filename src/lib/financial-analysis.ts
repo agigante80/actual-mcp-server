@@ -269,6 +269,11 @@ function addAggregate(target: AggregateValues, source: AggregateValues): void {
 export function aggregateTransactions(snapshot: FinancialAnalysisSnapshot, input: AggregateInput) {
   const maps = buildMaps(snapshot);
   const grouped = new Map<string, { dimensions: Record<string, string | null>; values: AggregateValues }>();
+  const excludedAccounts = new Map<string, { id: string; name: string }>();
+  // Counted with the same meaning as totals: transactionCount leaves transfer legs out and
+  // transferCount holds them (review of #881: one name must not mean two things in one response).
+  let excludedTransactions = 0;
+  let excludedTransfers = 0;
 
   for (const transaction of postingRows(snapshot.transactions)) {
     if (!matchesFilters(transaction, input, maps)) continue;
@@ -276,6 +281,21 @@ export function aggregateTransactions(snapshot: FinancialAnalysisSnapshot, input
     const classification = classifyExternal(transaction, category);
     if (classification === 'income' && !input.includeIncome) continue;
     if (classification === 'transfer' && input.excludeTransfers) continue;
+    // #881 (from PR #879): off-budget accounts (investments, loans, assets) carry no categories, so
+    // their rows would land in Uncategorized as spending. Actual's own reports leave them out by
+    // default; so do we, unless accountIds names the account. Judged after the other skips, so a row
+    // another filter drops is not reported as an off-budget exclusion.
+    if (!input.accountIds) {
+      const account = maps.accounts.get(transaction.account);
+      if (bool(account?.offbudget)) {
+        if (classification === 'transfer') excludedTransfers += 1;
+        else excludedTransactions += 1;
+        if (!excludedAccounts.has(transaction.account)) {
+          excludedAccounts.set(transaction.account, { id: transaction.account, name: account?.name ?? transaction.account });
+        }
+        continue;
+      }
+    }
 
     const dimensions = groupingFields(transaction, input.groupBy, maps);
     const key = JSON.stringify(dimensions);
@@ -304,7 +324,11 @@ export function aggregateTransactions(snapshot: FinancialAnalysisSnapshot, input
   const totals = zeroAggregate();
   for (const entry of grouped.values()) addAggregate(totals, entry.values);
 
-  return { dateRange: { startDate: input.startDate, endDate: input.endDate }, groups, totals };
+  const result = { dateRange: { startDate: input.startDate, endDate: input.endDate }, groups, totals };
+  if (excludedTransactions + excludedTransfers === 0) return result;
+  // Present only when something was left out, so the caller can name those accounts next call.
+  const accounts = [...excludedAccounts.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return { ...result, excludedOffBudget: { transactionCount: excludedTransactions, transferCount: excludedTransfers, accounts } };
 }
 
 // ---- Account flow (#425) --------------------------------------------------------------------------
