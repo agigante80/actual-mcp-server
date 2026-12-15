@@ -1,6 +1,6 @@
 {
   "compact": {
-    "bytes": 44860,
+    "bytes": 44861,
     "label": "Compact surface (default)",
     "tools": 15
   },
@@ -10,7 +10,7 @@
     "tools": 6
   },
   "compact-read-only": {
-    "bytes": 18387,
+    "bytes": 18388,
     "label": "Compact, `MCP_READ_ONLY=true`",
     "tools": 6
   },
