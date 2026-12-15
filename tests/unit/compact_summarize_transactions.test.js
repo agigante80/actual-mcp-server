@@ -172,6 +172,7 @@ await check('description (#754): signed reports, positive reports and the transf
   assert.ok(/by_category and by_payee include transfers/.test(d), 'by_category and by_payee include transfers');
   assert.ok(/grouped leaves them out by default/.test(d), 'grouped leaves transfers out by default');
   assert.ok(/account_flow keeps them apart/.test(d), 'account_flow keeps transfers apart');
+  assert.ok(/except a categorized on-budget leg of an off-budget transfer, counted by its category/.test(d), 'grouped counts the categorized off-budget transfer leg (#884)');
 });
 await check('NEGATIVE (#754): the false blanket claim "integer cents, outflows negative" is gone', () => {
   assert.ok(!/integer cents, outflows negative/.test(spec.description));

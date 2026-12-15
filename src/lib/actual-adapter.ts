@@ -5444,8 +5444,10 @@ export async function runQuery(queryString: string | any): Promise<unknown> {
  * #424: one read snapshot for the deterministic financial-analysis tools. Runs a fixed set of
  * ActualQL reads inside ONE withActualApi session (not N+1): the in-range transactions with splits
  * GROUPED (so a split reduces to its children exactly once), plus the account/category/group/payee
- * listings the tool needs to resolve filters and label groups. The account-flow tool (#425) extends
- * this with transfer counterparts and opening/closing balances.
+ * listings the tool needs to resolve filters and label groups. Transfer counterparts are always
+ * fetched: account-flow (#425) names the funding account from them, and the grouped aggregate (#884,
+ * classifyForAggregate) needs them to see that a categorized leg's other side is off budget. The
+ * account-flow tool also asks for opening/closing balances.
  *
  * Original query shapes by @maxvanweenen (PR #399).
  */

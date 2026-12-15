@@ -53,6 +53,23 @@ check('#428 Finding 1: the tool path (both maps supplied) stays exact and flagge
   assert.strictEqual(r.reconciliation.difference, 0, 'exact-by-construction preserved on the tool path');
 });
 
+check('#884 NEGATIVE: a categorized transfer to an off-budget account stays a transfer in account_flow', () => {
+  // ADR 0005 reclassifies this leg in the grouped aggregate only; account_flow reconciles balances
+  // through netTransferEffect, so it must keep counting the leg as a transfer.
+  const snapshot = {
+    transactions: [{ id: 'm-out', date: '2025-01-10', amount: -150000, account: 'acc-1', category: 'cat-food', transfer_id: 'm-in' }],
+    transferCounterparts: [{ id: 'm-in', date: '2025-01-10', amount: 150000, account: 'loan', transfer_id: 'm-out' }],
+    accounts: [...accounts, { id: 'loan', name: 'Mortgage', offbudget: true }],
+    categories, categoryGroups: [{ id: 'g', name: 'G' }], payees: [],
+    openingBalances: { 'acc-1': 200000 }, closingBalances: { 'acc-1': 50000 },
+  };
+  const r = summarizeAccountFlow(snapshot, { ...range, accountIds: ['acc-1'] });
+  assert.strictEqual(r.transfers.outOfSelection, 150000);
+  assert.strictEqual(r.transfers.netTransferEffect, -150000);
+  assert.strictEqual(r.external.expenseOutflow, 0);
+  assert.strictEqual(r.reconciliation.difference, 0);
+});
+
 check('#428 Finding 2: an unresolvable counterpart buckets by sign and reports matchedCounterpart false', () => {
   // Transfer leg out of acc-1 whose counterpart row (x2) is absent and whose payee carries no
   // transfer_acct. Deterministic: bucketed by sign (outOfSelection), surfaced via matchedCounterpart
