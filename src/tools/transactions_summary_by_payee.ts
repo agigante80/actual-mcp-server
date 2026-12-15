@@ -3,6 +3,7 @@ import type { ToolDefinition } from '../../types/tool.d.js';
 import { localIsoDate } from '../lib/localDate.js';
 import adapter from '../lib/actual-adapter.js';
 import { CommonSchemas } from '../lib/schemas/common.js';
+import { ON_BUDGET_FILTER, readExcludedOffBudget } from '../lib/offbudget-summary.js';
 
 const InputSchema = z.object({
   startDate: CommonSchemas.date.optional().describe('Start date in YYYY-MM-DD format (default: first day of current month)'),
@@ -13,7 +14,7 @@ const InputSchema = z.object({
 
 const tool: ToolDefinition = {
   name: 'actual_transactions_summary_by_payee',
-  description: 'Get spending summary grouped by payee using ActualQL aggregation. Returns total amount and transaction count per payee for a date range. Useful for identifying top vendors and analyzing merchant spending patterns. Results are ordered largest spending first (refunds and income last); limit keeps the top and totalAmount is the sum of the returned rows.',
+  description: 'Get spending summary grouped by payee using ActualQL aggregation. Returns total amount and transaction count per payee for a date range. Useful for identifying top vendors and analyzing merchant spending patterns. Results are ordered largest spending first (refunds and income last); limit keeps the top and totalAmount is the sum of the returned rows. Off-budget accounts are left out unless accountId names one; excludedOffBudget (transactionCount, accounts) lists any left out.',
   inputSchema: InputSchema,
   call: async (args: unknown, _meta?: unknown) => {
     const input = InputSchema.parse(args || {});
@@ -46,6 +47,10 @@ const tool: ToolDefinition = {
       query = query.filter({ account: input.accountId });
     }
 
+    // #882: off-budget accounts are left out unless accountId names one (the #881 rule for grouped).
+    const excludedOffBudget = input.accountId ? undefined : await readExcludedOffBudget(query, (qq) => adapter.runQuery(qq));
+    if (!input.accountId) query = query.filter(ON_BUDGET_FILTER);
+
     // Group by payee and calculate sum. #686: no limit here. A limit on the grouped query has
     // no ordering, so it kept an arbitrary subset of payees; the cap is applied after the sort.
     query = query
@@ -69,6 +74,7 @@ const tool: ToolDefinition = {
           startDate,
           endDate,
         },
+        ...(excludedOffBudget ? { excludedOffBudget } : {}),
       };
     }
     
@@ -95,6 +101,7 @@ const tool: ToolDefinition = {
         startDate,
         endDate,
       },
+      ...(excludedOffBudget ? { excludedOffBudget } : {}),
     };
   },
 };

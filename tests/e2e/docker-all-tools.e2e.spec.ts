@@ -2083,6 +2083,62 @@ payee: payee.id,
     expect(named.excludedOffBudget).toBeUndefined();
   });
 
+  // #882: by_category and by_payee follow the #881 rule. The rows sit on a 2018 day no other row uses,
+  // so the window holds only this test's data: a categorized -2000 on budget and an uncategorized
+  // -7777 on an account then made off budget. Without account_id only the -2000 is summed and the
+  // account is named in excludedOffBudget; naming it counts its row and reports nothing left out (NEGATIVE).
+  test('summarize_transactions by_category and by_payee - leave off-budget accounts out unless account_id names one (#882)', async ({ mcp, makeAccount, makeCategory, makePayee, makeTransaction }) => {
+    const day = '2018-04-10';
+    const category = await makeCategory();
+    const onPayee = await makePayee();
+    const offPayee = await makePayee();
+    const onBudget = await makeAccount();
+    const offBudget = await makeAccount();
+    await makeTransaction({ account: onBudget, amount: -2000, date: day, category: category.id, payee: onPayee.id });
+    await makeTransaction({ account: offBudget, amount: -7777, date: day, payee: offPayee.id });
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: offBudget.id, offbudget: true });
+    type Summary = {
+      summary: { categoryName?: string; payeeName?: string; totalAmount: number }[];
+      totalAmount: number;
+      excludedOffBudget?: { transactionCount: number; accounts: { id: string; name: string }[] };
+    };
+    const unwrap = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as Summary;
+    const rows = (r: Summary) => r.summary.map((x) => [x.categoryName ?? x.payeeName, x.totalAmount]);
+    for (const [report, onName, offName] of [['by_category', category.name, 'Uncategorized'], ['by_payee', onPayee.name, offPayee.name]]) {
+      const args = { report, start_date: day, end_date: day };
+      const unnamed = unwrap(await mcp.call('summarize_transactions', args));
+      expect(rows(unnamed), `${report} without account_id`).toEqual([[onName, -2000]]);
+      expect(unnamed.totalAmount).toBe(-2000);
+      expect(unnamed.excludedOffBudget?.transactionCount).toBe(1);
+      expect(unnamed.excludedOffBudget?.accounts.map((a) => a.id)).toEqual([offBudget.id]);
+      const named = unwrap(await mcp.call('summarize_transactions', { ...args, account_id: offBudget.id }));
+      expect(rows(named), `${report} with account_id`).toEqual([[offName, -7777]]);
+      expect(named.excludedOffBudget).toBeUndefined();
+    }
+    // The larger off-budget payee does not take the only slot.
+    const top = unwrap(await mcp.call('summarize_transactions', { report: 'by_payee', start_date: day, end_date: day, limit: 1 }));
+    expect(rows(top)).toEqual([[onPayee.name, -2000]]);
+  });
+
+  // #882 with ADR 0005: of a categorized transfer into an off-budget account, by_category keeps the
+  // on-budget leg under its category and leaves the off-budget leg out, so it no longer nets to zero.
+  test('summarize_transactions by_category - keeps the on-budget leg of a categorized off-budget transfer (#882)', async ({ mcp, makeAccount, makeCategory }) => {
+    const day = '2018-07-10';
+    const category = await makeCategory();
+    const onBudget = await makeAccount();
+    const offBudget = await makeAccount();
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: offBudget.id, offbudget: true });
+    await mcp.call('manage_transactions', { action: 'transfer', from_account: onBudget.id, to_account: offBudget.id, amount: 100000, date: day });
+    const found = await mcp.call('search_transactions', { by: 'account', account_id: onBudget.id });
+    const leg = ((Array.isArray(found) ? found : (found?.result ?? [])) as { id: string; amount: number }[]).find((t) => t.amount === -100000);
+    expect(leg, 'the on-budget leg of the transfer').toBeTruthy();
+    await mcp.call('manage_transactions', { action: 'update', id: leg!.id, category: category.id });
+    const res = await mcp.call('summarize_transactions', { report: 'by_category', start_date: day, end_date: day });
+    const r = (res?.result ?? res) as { summary: { categoryName: string; totalAmount: number }[]; excludedOffBudget?: { transactionCount: number } };
+    expect(r.summary.map((x) => [x.categoryName, x.totalAmount])).toEqual([[category.name, -100000]]);
+    expect(r.excludedOffBudget?.transactionCount).toBe(1);
+  });
+
   // #884 (ADR 0005): the categorized on-budget leg of a transfer into an off-budget account counts by its
   // category, as Actual's budget does. A mortgage-shaped transfer of 150000 from a fresh on-budget
   // account into a fresh off-budget one is given a category afterwards (the transfer action takes
@@ -7089,6 +7145,24 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     expect([cutEntities.count, cutEntities.total, cutEntities.truncated]).toEqual([2, 3, true]);
     const wholeEntities = await mcp.call('actual_entities_search', { type: 'payees', query: token.toLowerCase(), matchType: 'contains', limit: 50 });
     expect([wholeEntities.count, wholeEntities.total, wholeEntities.truncated]).toEqual([3, 3, false]);
+  });
+
+  // #882: the legacy summary follows the same rule as its compact report. Only by_category is called
+  // here: by_payee shares the helper and the legacy-name allowance (e2e_uses_compact_names) keeps
+  // legacy calls to the smoke set; the compact row above covers by_payee.
+  test('actual_transactions_summary_by_category - leaves off-budget accounts out unless accountId names one (#882)', async ({ mcp, makeAccount, makeTransaction }) => {
+    const account = await makeAccount();
+    await makeTransaction({ account, amount: -4419, date: today() });
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: account.id, offbudget: true });
+    type Summary = { totalAmount: number; excludedOffBudget?: { transactionCount: number; accounts: { id: string; name: string }[] } };
+    const unwrap = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as Summary;
+    const tool = 'actual_transactions_summary_by_category';
+    const args = { startDate: today(), endDate: today() };
+    const unnamed = unwrap(await mcp.call(tool, args));
+    expect(unnamed.excludedOffBudget?.accounts.map((a) => a.id)).toContain(account.id);
+    const named = unwrap(await mcp.call(tool, { ...args, accountId: account.id }));
+    expect(named.totalAmount).toBe(-4419);
+    expect(named.excludedOffBudget).toBeUndefined();
   });
 
   // #881 (from PR #879 by @danielkuhnen): the legacy aggregate leaves off-budget accounts out
