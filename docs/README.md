@@ -35,6 +35,7 @@ Every page under `docs/` is listed here, grouped by what you came to do. `npm ru
 - [architecture/0003-experimental-upstream-surfaces-are-published-only-when-named-in-mcp-experimental.md](architecture/0003-experimental-upstream-surfaces-are-published-only-when-named-in-mcp-experimental.md): ADR 0003, experimental upstream surfaces are published only when named in `MCP_EXPERIMENTAL` (superseded by 0004, which restates it).
 - [architecture/0004-internal-send-seam-and-feature-disabled-refusal-move-to-ticket-2.md](architecture/0004-internal-send-seam-and-feature-disabled-refusal-move-to-ticket-2.md): ADR 0004, the internal-send seam and `FeatureDisabledRefusal` move to ticket 2 of the budget automations work.
 - [architecture/0005-categorized-on-budget-leg-of-an-off-budget-transfer-is-a-regular-transaction-in-grouped.md](architecture/0005-categorized-on-budget-leg-of-an-off-budget-transfer-is-a-regular-transaction-in-grouped.md): ADR 0005, the categorized on-budget leg of a transfer to or from an off-budget account counts as a regular transaction in the grouped report (#884).
+- [architecture/0006-updater-split-by-trust.md](architecture/0006-updater-split-by-trust.md): ADR 0006, the automatic updater runs third-party code and holds its App token in two different jobs
 - [explanation/security-and-privacy.md](explanation/security-and-privacy.md): auth model, threat model and hardening.
 - [explanation/compact-tool-surface.md](explanation/compact-tool-surface.md): the 15-tool compact surface: decision record, naming rules and the mapping of all 85 tools.
 
