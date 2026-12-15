@@ -83,10 +83,12 @@ const tool: ToolDefinition = {
       // Only fetch from on-budget accounts — skip off-budget entirely (more efficient)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const budgetAccounts = allAccounts.filter((acc: any) => !acc?.offbudget);
+      // A failed account read fails the search, as in by_month: swallowing it returned totals that
+      // were short with no sign of it, while matchTotalAmount promises every match (#887).
       const perAccount = await Promise.all(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         budgetAccounts.map((acc: any) =>
-          adapter.getTransactions(acc.id, input.startDate, input.endDate).catch(() => [])
+          adapter.getTransactions(acc.id, input.startDate, input.endDate)
         )
       );
       // Deduplicate by id (split transactions appear in both parent and child accounts)

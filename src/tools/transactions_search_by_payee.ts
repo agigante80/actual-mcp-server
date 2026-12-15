@@ -64,9 +64,11 @@ const tool: ToolDefinition = {
       allTransactions = await adapter.getTransactions(input.accountId, input.startDate, input.endDate);
     } else {
       const allAccounts = await adapter.getAccounts();
+      // A failed account read fails the search, as in by_month: swallowing it returned totals that
+      // were short with no sign of it, while matchTotalAmount promises every match (#887).
       const perAccount = await Promise.all(
         allAccounts.map((acc: any) =>
-          adapter.getTransactions(acc.id, input.startDate, input.endDate).catch(() => [])
+          adapter.getTransactions(acc.id, input.startDate, input.endDate)
         )
       );
       // Deduplicate by id (split transactions appear in both parent and child accounts)
