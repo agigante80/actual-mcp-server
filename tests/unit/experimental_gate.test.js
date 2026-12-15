@@ -260,7 +260,9 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // 127058 to 127572, compact 44440 to 44680, all 171497 to 172251 (see tools_list_size_budget.test.js).
 // #881 (off-budget accounts left out of the grouped aggregate) grows every surface on purpose:
 // legacy 127572 to 127743, compact 44680 to 44773, all 172251 to 172515.
-const DEFAULT_BYTES = { legacy: 127743, compact: 44773, all: 172515 };
+// #884 (a categorized on-budget leg of an off-budget transfer counts by its category) grows every
+// surface on purpose: legacy 127743 to 127840, compact 44773 to 44861, all 172515 to 172700.
+const DEFAULT_BYTES = { legacy: 127840, compact: 44861, all: 172700 };
 const DEFAULT_COUNT = { legacy: 85, compact: 15, all: 100 };
 const LIST_ENTITIES_DEFAULT_BYTES = 3900;
 
