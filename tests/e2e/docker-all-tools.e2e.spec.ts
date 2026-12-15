@@ -4690,10 +4690,20 @@ test.describe('Docker E2E - compact search_transactions and summarize_transactio
       const cut = await mcp.call('search_transactions', { ...route, limit: 1 });
       expect(cut.count, `${route.by} limit 1`).toBe(1);
       expect(cut.hasMore, `${route.by} limit 1`).toBe(true);
+      // #887: the match fields cover every match, the page fields only the returned row.
+      expect(cut.matchCount, `${route.by} limit 1`).toBe(3);
+      expect(cut.matchTotalAmount, `${route.by} limit 1`).toBe(-4071);
       const whole = await mcp.call('search_transactions', { ...route, limit: 100 });
       expect(whole.count, `${route.by} limit 100`).toBe(3);
       expect(whole.hasMore, `${route.by} limit 100`).toBe(false);
+      expect(whole.matchCount, `${route.by} limit 100`).toBe(whole.count);
+      expect(whole.matchTotalAmount, `${route.by} limit 100`).toBe(whole.totalAmount);
     }
+    // #887 negative: an unknown category keeps its message and carries zero match fields.
+    const nope = `${category.name}-nope`;
+    const unknown = await mcp.call('search_transactions', { by: 'category', category_name: nope, start_date: start, end_date: end, account_id: account.id });
+    expect(unknown.error).toBe(`Category "${nope}" not found`);
+    expect([unknown.matchCount, unknown.matchTotalAmount]).toEqual([0, 0]);
     const byAccount = await mcp.call('search_transactions', { by: 'account', account_id: account.id });
     expect(JSON.stringify(byAccount)).not.toContain('hasMore');
   });
@@ -7135,10 +7145,19 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
       const cut = await mcp.call(tool, { ...args, limit: 1 });
       expect(cut.count, `${tool} limit 1`).toBe(1);
       expect(cut.hasMore, `${tool} limit 1`).toBe(true);
+      expect(cut.matchCount, `${tool} limit 1`).toBe(3);
+      expect(cut.matchTotalAmount, `${tool} limit 1`).toBe(-7404);
       const whole = await mcp.call(tool, { ...args, limit: 100 });
       expect(whole.count, `${tool} limit 100`).toBe(3);
       expect(whole.hasMore, `${tool} limit 100`).toBe(false);
+      expect(whole.matchCount, `${tool} limit 100`).toBe(whole.count);
+      expect(whole.matchTotalAmount, `${tool} limit 100`).toBe(whole.totalAmount);
     }
+    // #887 negative: an unknown category name keeps its message and carries zero match fields.
+    const nope = `${category.name}-nope`;
+    const unknownCategory = await mcp.call('actual_transactions_search_by_category', { categoryName: nope, startDate: start, endDate: end, accountId: account.id });
+    expect(unknownCategory.error).toBe(`Category "${nope}" not found`);
+    expect([unknownCategory.matchCount, unknownCategory.matchTotalAmount]).toEqual([0, 0]);
     const token = `Te${uniqueSuffix().replace(/-/g, '')}`;
     for (let i = 0; i < 3; i++) await makePayee({ name: `E2E-${token}-${i}` });
     const cutEntities = await mcp.call('actual_entities_search', { type: 'payees', query: token.toLowerCase(), matchType: 'contains', limit: 2 });
