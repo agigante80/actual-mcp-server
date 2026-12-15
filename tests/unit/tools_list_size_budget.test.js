@@ -134,7 +134,11 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 //   the default list is 127,840 bytes (127,743 before, 97 added: the transfer sentence of
 //   actual_transactions_aggregate rewritten, "uncategorized" added to its one-sided note). The
 //   per-tool ceiling is unchanged; the total ceiling is the measured total plus 8.
-const TOTAL_CEILING = 127848;
+//   #882 (by_category and by_payee leave off-budget accounts out, excludedOffBudget): the default
+//   list is 128,096 bytes (127,840 before, 256 added: one sentence on each of the two legacy
+//   summaries; the compact off-budget clause was merged into one line). The per-tool ceiling is
+//   unchanged; the total ceiling is the measured total plus 8.
+const TOTAL_CEILING = 128104;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -162,7 +166,9 @@ const PER_TOOL_CEILING = 4090;
 // (136,285 before, 171 added); the ceiling is that plus 8.
 // #884 (categorized off-budget transfer leg, see TOTAL_CEILING): with the feature on, 89 tools,
 // 136,553 bytes (136,456 before, 97 added); the ceiling is that plus 8.
-const EXPERIMENTAL_TOTAL_CEILING = 136561;
+// #882 (off-budget exclusion in by_category and by_payee, see TOTAL_CEILING): with the feature on,
+// 89 tools, 136,809 bytes (136,553 before, 256 added); the ceiling is that plus 8.
+const EXPERIMENTAL_TOTAL_CEILING = 136817;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -186,7 +192,10 @@ const EXPERIMENTAL_TOTAL_CEILING = 136561;
 // #884 (categorized off-budget transfer leg, see TOTAL_CEILING) measured the compact total at 46,451
 // bytes with the feature published (46,364 before, 87 added, all in summarize_transactions, which stays
 // under the per-tool ceiling); the ceiling is that plus 8.
-const COMPACT_TOTAL_CEILING = 46459;
+// #882 (off-budget exclusion in by_category and by_payee, see TOTAL_CEILING) measured the compact
+// total at 46,462 bytes with the feature published (46,451 before, 11 added, all in
+// summarize_transactions, which stays under the per-tool ceiling); the ceiling is that plus 8.
+const COMPACT_TOTAL_CEILING = 46470;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 
