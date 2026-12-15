@@ -49,6 +49,7 @@ import { readFileSync, readdirSync, existsSync } from 'fs';
 import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
+import { parseJobNames } from '../../scripts/report-train-failure.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOW = join(ROOT, '.github', 'workflows', 'dependency-update.yml');
@@ -86,12 +87,12 @@ function withoutComments(block) {
 // and must never have the installation credential on disk. Evaluating (a) over
 // the whole file would turn it red and push an implementer toward the one repair
 // the design forbids: handing the reporter the App token. The rescope is
-// NARROWING ONLY. Inside update-test-release every original requirement (the
+// NARROWING ONLY. Inside release-update every original requirement (the
 // token, the explicit pin, the rejection of `false` in all five spellings, #262)
 // still applies, and NEGATIVE (a) proves it.
 // Every job whose body actually pushes. Behaviour, not naming: this is what
 // invariant (a) genuinely protects (the persisted App credential authenticates
-// the pushes), so it selects update-test-release today and would pick up any
+// the pushes), so it selects release-update today and would pick up any
 // future pushing job without anyone remembering to update a name list.
 //
 // A name-based narrowing would have silently exempted such a job, which is the
@@ -322,7 +323,7 @@ const wf = readFileSync(WORKFLOW, 'utf8');
 // (e) and (f) have to read it too.
 const cicd = readFileSync(CICD_WORKFLOW, 'utf8');
 
-check('(a) App-token step precedes checkout; every checkout in update-test-release authenticates with it and keeps credential persistence explicitly on', () => {
+check('(a) App-token step precedes checkout; every checkout in release-update authenticates with it and keeps credential persistence explicitly on', () => {
   // Scoped by BEHAVIOUR, not by job name (#325): every job that pushes must
   // satisfy (a). Keying on the name would silently exempt a future pushing job,
   // which is the cost a plain narrowing would have carried. The reporter job
@@ -338,7 +339,7 @@ check('(a) App-token step precedes checkout; every checkout in update-test-relea
   assert.strictEqual(pushingJobs(rogue).length, 2, 'a new pushing job must be selected');
   assert.strictEqual(pushingJobs(rogue).every(appTokenAuthenticatesEveryCheckout), false,
     'a NEW pushing job that skips the App token must fail (a); this is what behaviour-keying buys over a name list');
-  assert.ok(appTokenAuthenticatesEveryCheckout(jobSection(wf, 'update-test-release')),
+  assert.ok(appTokenAuthenticatesEveryCheckout(jobSection(wf, 'release-update')),
     'create-github-app-token must run before any actions/checkout, every checkout must pass token: ${{ steps.token.outputs.token }} AND an explicit persist-credentials: true (no false in any spelling), or pushes authenticate as GITHUB_TOKEN / lose the credential and never trigger ci-cd.yml (#261 fix 2, #262)');
 });
 
@@ -568,7 +569,7 @@ check('NEGATIVE (l): a plural `versions` list lookup is detected, in EITHER file
 
 const REPORTER = 'report-train-failure';
 const reporterJob = jobSection(wf, REPORTER);
-const mainJob = jobSection(wf, 'update-test-release');
+const releaseJob = jobSection(wf, 'release-update');
 
 function reporterIsAlwaysGuarded(text) {
   const j = jobSection(text, REPORTER);
@@ -600,7 +601,7 @@ function workflowLevelPermissions(text) {
 }
 function mainJobDidNotGainIssuesWrite(text) {
   // Checks BOTH scopes. The repo grants permissions at the WORKFLOW level
-  // (contents/pull-requests/actions, above `jobs:`), which every job inherits
+  // (above `jobs:`), which every job inherits
   // unless it overrides, so that block is where the scope would realistically be
   // added and a job-only check would miss it entirely.
   //
@@ -609,11 +610,11 @@ function mainJobDidNotGainIssuesWrite(text) {
   // job's slice, and that prose contains the literal `issues: write`. Without the
   // strip, this guard matches its own documentation and fails on a correct file.
   const head = withoutComments(workflowLevelPermissions(text));
-  const job = withoutComments(jobSection(text, 'update-test-release'));
+  const job = withoutComments(jobSection(text, 'update-and-test'));
   return !/issues:\s*write/.test(head) && !/issues:\s*write/.test(job);
 }
 function longStepsCarryStepTimeouts(text) {
-  const j = jobSection(text, 'update-test-release');
+  const j = jobSection(text, 'update-and-test');
   const blocks = stepBlocks(j);
   const long = blocks.filter((b) => /playwright install|test:e2e:docker:full/.test(b));
   return long.length >= 2 && long.every((b) => /timeout-minutes:\s*\d+/.test(b));
@@ -643,7 +644,7 @@ check('(m3) the reporter job permissions are minimal', () => {
 
 check('(m4) the main job did NOT gain issues: write', () => {
   assert.ok(mainJobDidNotGainIssuesWrite(wf),
-    'update-test-release runs npm install (registry postinstall code); granting it issues: write defeats the job split (#325)');
+    'update-and-test runs npm install (registry postinstall code); granting it issues: write defeats the job split (#325)');
 });
 
 check('(m5) the long steps carry step-level timeouts', () => {
@@ -657,7 +658,7 @@ check('(m6) the reporter checkout is unpersisted and sha-pinned', () => {
 });
 
 function outcomeStepIsSuccessGated(text) {
-  const blocks = stepBlocks(jobSection(text, 'update-test-release'));
+  const blocks = stepBlocks(jobSection(text, 'update-and-test'));
   const b = blocks.find((x) => /id: outcome/.test(x));
   return Boolean(b) && /if:\s*success\(\)/.test(withoutComments(b));
 }
@@ -667,14 +668,29 @@ check('(m7) the outcome step is success()-gated', () => {
     'if: success() is what makes TRAIN_OUTCOME fail-closed: without it the step runs after a failure and can report a non-failure outcome (#325)');
 });
 
+check('(m7) only the release job records success, and that step is success()-gated (#863)', () => {
+  const step = stepBlocks(releaseJob).find((x) => /id: outcome/.test(x));
+  assert.ok(step && /if:\s*success\(\)/.test(withoutComments(step)), 'the release outcome step must be success()-gated');
+  assert.ok(/echo "value=success"/.test(step), 'the release job must record the release');
+  assert.ok(!/value=success/.test(withoutComments(jobSection(wf, 'update-and-test'))),
+    'the build job released nothing, so it must never record success: the reporter would close its issue');
+});
+
 check('NEGATIVE (m7): dropping the success() gate is detected', () => {
   const ungated = wf.replace('        id: outcome\n        if: success()', '        id: outcome');
   assert.strictEqual(outcomeStepIsSuccessGated(ungated), false,
     'removing the gate must fail: TRAIN_OUTCOME would then be written on a failed run');
 });
 
+function reportedJobNames(text) {
+  return parseJobNames(/TRAIN_JOB_NAMES: (.+)/.exec(withoutComments(text))?.[1]);
+}
+function yamlJobName(text, id) {
+  return /^    name: (.+)$/m.exec(jobSection(text, id))?.[1].trim();
+}
+
 check('(m8) the reporter job-name literals agree with the workflow', () => {
-  // Two literals cross into report-train-failure.mjs, and TRAIN_JOB_NAME became
+  // Two literals cross into report-train-failure.mjs, and TRAIN_JOB_NAMES became
   // load bearing when step corroboration went allowlist: a stale value silently
   // DISABLES corroboration rather than failing loudly. Pinned the way
   // port_alignment and dockerfile_data_dir_alignment pin their pairs.
@@ -687,12 +703,8 @@ check('(m8) the reporter job-name literals agree with the workflow', () => {
   assert.strictEqual(reporterName[1], reporterYamlName[1].trim(),
     'REPORTER_JOB_NAME must equal the reporter job name: in the workflow');
 
-  const trainEnv = /TRAIN_JOB_NAME: (.+)/.exec(withoutComments(wf));
-  assert.ok(trainEnv, 'TRAIN_JOB_NAME must be passed to the reporter');
-  const trainYamlName = /^  update-test-release:\n(?:.*\n)*?    name: (.+)$/m.exec(wf);
-  assert.ok(trainYamlName, 'the train job must declare a name:');
-  assert.strictEqual(trainEnv[1].trim(), trainYamlName[1].trim(),
-    'TRAIN_JOB_NAME must equal the train job name:, or step corroboration silently stops working');
+  assert.deepStrictEqual(reportedJobNames(wf), [yamlJobName(wf, 'update-and-test'), yamlJobName(wf, 'release-update')],
+    'TRAIN_JOB_NAMES must equal the name: of both train jobs, or step corroboration silently stops working');
 });
 
 check('NEGATIVE (m): each reporter invariant fails on its counter-fixture', () => {
@@ -714,19 +726,20 @@ check('NEGATIVE (m): each reporter invariant fails on its counter-fixture', () =
     'widening the reporter permissions must fail');
 
   // Both scopes, because either would hand the npm-install job a tracker token.
-  const wfLevelElevated = wf.replace('  contents: write\n  pull-requests: write', '  contents: write\n  issues: write\n  pull-requests: write');
+  const wfLevelElevated = wf.replace('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n  issues: write\n');
+  assert.notStrictEqual(wfLevelElevated, wf, 'the fixture must actually change the workflow');
   assert.strictEqual(mainJobDidNotGainIssuesWrite(wfLevelElevated), false,
     'adding issues: write to the WORKFLOW-level permissions block must fail: every job inherits it');
   // Anchored on the CURRENT job budget. It was 60 until #326 raised it to 75 to
   // sit above the sum of its step caps, at which point this fixture silently
   // patched nothing and proved nothing. The assertion below caught that.
-  const jobBudget = /^    timeout-minutes: (\d+)$/m.exec(jobSection(wf, 'update-test-release'))[1];
+  const jobBudget = /^    timeout-minutes: (\d+)$/m.exec(jobSection(wf, 'update-and-test'))[1];
   const jobLevelElevated = wf.replace(`    timeout-minutes: ${jobBudget}\n`, `    timeout-minutes: ${jobBudget}\n    permissions:\n      issues: write\n`);
   assert.notStrictEqual(jobLevelElevated, wf, 'the fixture must actually change the workflow');
   assert.strictEqual(mainJobDidNotGainIssuesWrite(jobLevelElevated), false,
-    'adding a job-level issues: write to update-test-release must fail');
+    'adding a job-level issues: write to update-and-test must fail');
 
-  const noTimeout = wf.replace(/        timeout-minutes: 25.*\n/, '');
+  const noTimeout = wf.replace(/        timeout-minutes: 60.*\n/, '');
   assert.strictEqual(longStepsCarryStepTimeouts(noTimeout), false,
     'removing a long-step timeout must fail');
 
@@ -752,11 +765,12 @@ check('NEGATIVE (m): each reporter invariant fails on its counter-fixture', () =
     'removing the Playwright timeout must fail too, not just the E2E one');
 
   // (m8) symmetry: the only m-invariant that lacked a counter-fixture.
-  const staleTrainName = wf.replace('TRAIN_JOB_NAME: Update • Lint • Test • Release', 'TRAIN_JOB_NAME: Stale');
-  const staleEnv = /TRAIN_JOB_NAME: (.+)/.exec(withoutComments(staleTrainName));
-  const trainYaml = /^  update-test-release:\n(?:.*\n)*?    name: (.+)$/m.exec(staleTrainName);
-  assert.notStrictEqual(staleEnv[1].trim(), trainYaml[1].trim(),
-    'a drifted TRAIN_JOB_NAME must be detectable: it silently disables step corroboration');
+  for (const name of ['Update • Lint • Test', 'Release the update']) {
+    const stale = wf.replace(`    name: ${name}\n`, '    name: Renamed\n');
+    assert.notStrictEqual(stale, wf, 'the fixture must actually change the workflow');
+    assert.notDeepStrictEqual(reportedJobNames(stale), [yamlJobName(stale, 'update-and-test'), yamlJobName(stale, 'release-update')],
+      'a drifted TRAIN_JOB_NAMES must be detectable: it silently disables step corroboration');
+  }
 
   const ownAppToken = wf.replace('      - name: 🔧 Setup Node.js\n        uses: actions/setup-node@v7',
     '      - name: Mint\n        uses: actions/create-github-app-token@v3\n      - name: 🔧 Setup Node.js\n        uses: actions/setup-node@v7');
@@ -765,20 +779,20 @@ check('NEGATIVE (m): each reporter invariant fails on its counter-fixture', () =
 });
 
 check('NEGATIVE (a-scope): scoping by behaviour is NARROWING, not a weakening', () => {
-  // The whole point: inside update-test-release every original requirement still
+  // The whole point: inside release-update every original requirement still
   // bites. If this ever passes, the rescope has been turned into a hole.
-  const persistOff = mainJob.replace('persist-credentials: true', 'persist-credentials: false');
+  const persistOff = releaseJob.replace('persist-credentials: true', 'persist-credentials: false');
   assert.strictEqual(appTokenAuthenticatesEveryCheckout(persistOff), false,
-    'a checkout inside update-test-release setting persist-credentials: false must STILL fail invariant (a) (#262)');
+    'a checkout inside release-update setting persist-credentials: false must STILL fail invariant (a) (#262)');
 
-  const tokenGone = mainJob.replace('          token: ${{ steps.token.outputs.token }}\n', '');
+  const tokenGone = releaseJob.replace('          token: ${{ steps.token.outputs.token }}\n', '');
   assert.strictEqual(appTokenAuthenticatesEveryCheckout(tokenGone), false,
-    'a checkout inside update-test-release omitting token: must STILL fail invariant (a) (#261 fix 2)');
+    'a checkout inside release-update omitting token: must STILL fail invariant (a) (#261 fix 2)');
 
   // And the reporter's own checkout passes only because it is out of scope, not
   // because the guard was relaxed.
-  assert.ok(appTokenAuthenticatesEveryCheckout(mainJob),
-    'the real update-test-release job must satisfy invariant (a) unchanged');
+  assert.ok(appTokenAuthenticatesEveryCheckout(releaseJob),
+    'the real release-update job must satisfy invariant (a) unchanged');
 });
 
 // ---------------------------------------------------------------------------
@@ -884,34 +898,34 @@ function hasConcurrencyGroup(text) {
   return /concurrency:/.test(head) && /group:\s*\S+/.test(head) && /cancel-in-progress:\s*false/.test(head);
 }
 function versionsStepDelegatesToPreflight(text) {
-  const b = stepBlocks(jobSection(text, 'update-test-release')).find((x) => /id: versions/.test(x));
+  const b = stepBlocks(jobSection(text, 'update-and-test')).find((x) => /id: versions/.test(x));
   return Boolean(b) && /node scripts\/train-preflight\.mjs/.test(withoutComments(b));
 }
 function outcomeMapsEveryRefusal(text) {
-  const b = stepBlocks(jobSection(text, 'update-test-release')).find((x) => /id: outcome/.test(x));
+  const b = stepBlocks(jobSection(text, 'update-and-test')).find((x) => /id: outcome/.test(x));
   if (!b) return false;
   const c = withoutComments(b);
   return ['noop_up_to_date', 'noop_not_forward', 'noop_denied', 'noop_soaking']
     .every((v) => c.includes(v));
 }
 function outcomeDefaultWritesNothing(text) {
-  const b = stepBlocks(jobSection(text, 'update-test-release')).find((x) => /id: outcome/.test(x));
+  const b = stepBlocks(jobSection(text, 'update-and-test')).find((x) => /id: outcome/.test(x));
   const c = withoutComments(b ?? '');
   // The catch-all arm must not write an outcome. Emitting noop_up_to_date for a
   // refused version makes a silently-broken denylist look like a healthy night.
   return /\*\)/.test(c) && !/\*\)\s*echo "value=/.test(c);
 }
 function bumpTypeIsComputed(text) {
-  const j = withoutComments(jobSection(text, 'update-test-release'));
+  const j = withoutComments(jobSection(text, 'update-and-test'));
   return /version:bump -- "\$\{\{ steps\.versions\.outputs\.bump_type \}\}"/.test(j)
     && !/version:bump -- patch\b/.test(j);
 }
 function noUpdateSummaryIsReasonGated(text) {
-  const b = stepBlocks(jobSection(text, 'update-test-release')).find((x) => /Summary \(no update\)/.test(x));
+  const b = stepBlocks(jobSection(text, 'update-and-test')).find((x) => /Summary \(no update\)/.test(x));
   return Boolean(b) && /refusal_reason == 'up_to_date'/.test(withoutComments(b));
 }
 function regressionAssertionRefetchesBeforeTagging(text) {
-  const j = withoutComments(jobSection(text, 'update-test-release'));
+  const j = withoutComments(jobSection(text, 'release-update'));
   const fetchIdx = j.indexOf('git fetch --tags --force origin');
   const tagIdx = j.indexOf('git tag -a');
   const pushIdx = j.indexOf('git push origin "v${NEW_VERSION}"');
@@ -949,7 +963,7 @@ check('(p6) the no-update summary is gated on the reason, not the boolean comple
 
 check('(p7) the regression assertion refetches tags and precedes the tag push', () => {
   assert.ok(regressionAssertionRefetchesBeforeTagging(wf),
-    'the checkout tag list is up to 40 minutes stale by then, so without a refetch the assertion is vacuous');
+    'a human release can land after the checkout, so without a refetch the assertion reads a stale tag list');
 });
 
 check('NEGATIVE (p): each pre-flight invariant fails on its counter-fixture', () => {
@@ -1034,15 +1048,15 @@ check('NEGATIVE (p8): a stray `fi` is detected', () => {
 });
 
 check('(p9) the caret install is asserted against the evaluated version', () => {
-  const j = withoutComments(jobSection(wf, 'update-test-release'));
+  const j = withoutComments(jobSection(wf, 'update-and-test'));
   assert.ok(/npm install @actual-app\/api@\^\$\{LATEST\}/.test(j));
-  assert.ok(/INSTALLED=\$\(node -p/.test(j) && /caret range resolved/.test(jobSection(wf, 'update-test-release')),
+  assert.ok(/INSTALLED=\$\(node -p/.test(j) && /caret range resolved/.test(jobSection(wf, 'update-and-test')),
     'a caret range can resolve a version no control evaluated; the install must be asserted');
 });
 
 check('NEGATIVE (p9): dropping the post-install assertion is detected', () => {
   const without = wf.replace(/          INSTALLED=\$\(node -p[\s\S]*?          fi\n/, '');
-  const j = withoutComments(jobSection(without, 'update-test-release'));
+  const j = withoutComments(jobSection(without, 'update-and-test'));
   assert.strictEqual(/INSTALLED=\$\(node -p/.test(j), false, 'removing the assertion must be visible');
 });
 
@@ -1170,7 +1184,7 @@ function npmScriptsInvoked(text) {
 const PARITY_CHECKS = ['build', 'knip', 'node-version-drift', 'test:unit-js'];
 
 function parityGaps(trainText) {
-  const train = new Set(npmScriptsInvoked(jobSection(trainText, 'update-test-release')));
+  const train = new Set(npmScriptsInvoked(jobSection(trainText, 'update-and-test')));
   return PARITY_CHECKS.filter((c) => !train.has(c));
 }
 
@@ -1203,7 +1217,7 @@ check('(q2) actionlint stays OFF the train, PERMANENTLY, on reachability grounds
   // actionlint does not. It is also already covered on the published tree:
   // ci-cd.yml triggers on tags with no ref filter on its lint job, and the train
   // watches that run with `gh run watch --exit-status`.
-  const train = jobSection(wf, 'update-test-release');
+  const train = jobSection(wf, 'update-and-test');
   assert.ok(!/actionlint/.test(withoutComments(train)),
     'actionlint must not run in the train: its input surface is outside the train mutation set');
   assert.ok(/actionlint is DELIBERATELY EXCLUDED/.test(train),
@@ -1219,7 +1233,7 @@ check('NEGATIVE (q2): a commented-out actionlint step does not satisfy the guard
   const withRealStep = wf.replace('      - name: 🪦 Check for dead code (Knip)',
     '      - name: actionlint\n        run: ./actionlint\n\n      - name: 🪦 Check for dead code (Knip)');
   assert.notStrictEqual(withRealStep, wf, 'the fixture must actually change the workflow');
-  assert.ok(/actionlint/.test(withoutComments(jobSection(withRealStep, 'update-test-release'))),
+  assert.ok(/actionlint/.test(withoutComments(jobSection(withRealStep, 'update-and-test'))),
     'a REAL actionlint step must be visible to the detector');
 });
 
@@ -1272,7 +1286,7 @@ check('(q6) the expected digest is never fetched at run time', () => {
 });
 
 check('(q3) check:coverage stays OFF the train (#321)', () => {
-  const train = withoutComments(jobSection(wf, 'update-test-release'));
+  const train = withoutComments(jobSection(wf, 'update-and-test'));
   assert.ok(!/check:coverage/.test(train),
     'it enumerates the live @actual-app/api surface, which is what killed the train');
 });
@@ -1422,33 +1436,32 @@ check('NEGATIVE (n): each liveness invariant fails on its counter-fixture', () =
   assert.strictEqual(nothingNeedsLiveness(needed), false, 'another job needing liveness must fail (n6)');
 });
 
-check('(p10) the job budget sits strictly above the sum of its step caps', () => {
+// Reads the caps with or without a trailing comment. Until #863 a comment hid the two
+// largest caps from this check, so it added up 35 minutes where the job had 75.
+function budgetProblem(text, id) {
+  const job = jobSection(text, id);
+  const caps = (indent) => [...job.matchAll(new RegExp(`^ {${indent}}timeout-minutes: (\\d+)\\s*(?:#.*)?$`, 'gm'))]
+    .map((m) => Number(m[1]));
+  const cap = caps(4)[0];
+  const steps = caps(8);
+  const sum = steps.reduce((a, b) => a + b, 0);
+  if (steps.length === 0) return `${id} has no step caps`;
+  return cap > sum ? '' : `job cap ${cap} must exceed the sum of step caps ${sum}`;
+}
+
+check('(p10) each job budget sits strictly above the sum of its step caps', () => {
   // A job-level cancel is unattributable: GitHub reports `cancelled`, not
   // `failed`, and the jobs API cannot say which step ate the budget. That is the
   // state #325 exists to avoid, so the arithmetic must never close.
-  //
-  // It has closed twice already: #326 found the sum at 70 against a cap of 75,
-  // and #323's framing gate then took the sum to exactly 75. Both times it was
-  // found by hand. Now it is a test.
-  const job = jobSection(wf, 'update-test-release');
-  const cap = Number.parseInt(/^    timeout-minutes: (\d+)$/m.exec(job)[1], 10);
-  const steps = [...job.matchAll(/^        timeout-minutes: (\d+)$/gm)].map((m) => Number.parseInt(m[1], 10));
-  const sum = steps.reduce((a, b) => a + b, 0);
-  assert.ok(steps.length > 0, 'there must be step caps to add up');
-  assert.ok(cap > sum,
-    `job cap ${cap} must exceed the sum of step caps ${sum} (${steps.join(' + ')}); equal is not enough`);
+  assert.strictEqual(budgetProblem(wf, 'update-and-test'), '');
+  assert.strictEqual(budgetProblem(wf, 'release-update'), '');
 });
 
-check('NEGATIVE (p10): a budget that exactly meets the sum is rejected', () => {
-  const job = jobSection(wf, 'update-test-release');
-  const cap = Number.parseInt(/^    timeout-minutes: (\d+)$/m.exec(job)[1], 10);
-  const steps = [...job.matchAll(/^        timeout-minutes: (\d+)$/gm)].map((m) => Number.parseInt(m[1], 10));
-  const sum = steps.reduce((a, b) => a + b, 0);
-  const shrunk = wf.replace(`    timeout-minutes: ${cap}`, `    timeout-minutes: ${sum}`);
-  assert.notStrictEqual(shrunk, wf, 'the fixture must actually change the workflow');
-  const j2 = jobSection(shrunk, 'update-test-release');
-  const cap2 = Number.parseInt(/^    timeout-minutes: (\d+)$/m.exec(j2)[1], 10);
-  assert.strictEqual(cap2 > sum, false, 'cap == sum must fail: zero headroom is a cancel waiting to happen');
+check('NEGATIVE (p10): a budget that exactly meets the sum is rejected, commented caps included', () => {
+  const build = wf.replace('    timeout-minutes: 105\n', '    timeout-minutes: 80\n');
+  assert.strictEqual(budgetProblem(build, 'update-and-test'), 'job cap 80 must exceed the sum of step caps 80');
+  const release = wf.replace('    timeout-minutes: 95\n', '    timeout-minutes: 80\n');
+  assert.strictEqual(budgetProblem(release, 'release-update'), 'job cap 80 must exceed the sum of step caps 80');
 });
 
 console.log(`\n[workflow-release-guards] Results: ${passed} passed, ${failed} failed`);

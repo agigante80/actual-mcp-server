@@ -17,6 +17,7 @@ import path from 'node:path';
 import {
   validateVersion,
   classifyOutcome,
+  parseJobNames,
   decideTransition,
   buildIssueBody,
   updateCounterBlock,
@@ -99,7 +100,7 @@ check('outcome: cancelled WITH a failed step attributing it', () => {
 
 check('outcome: clean success is a success', () => {
   const jobs = [job('main', [step('Unit tests', 'success')], 'success')];
-  assert.strictEqual(classifyOutcome({ trainOutcome: 'success', jobs }).action, 'success');
+  assert.strictEqual(classifyOutcome({ trainOutcome: 'success', releaseConclusion: 'success', jobs }).action, 'success');
 });
 
 check('outcome: clean noop is ignored', () => {
@@ -119,7 +120,7 @@ check('REGRESSION: a cancelled SIBLING job must not be attributed to the train',
     job('Some other job', [], 'cancelled'),
     job('Update', [step('Publish', 'success')], 'success'),
   ];
-  const r = classifyOutcome({ trainOutcome: 'success', jobs, jobConclusion: 'success' });
+  const r = classifyOutcome({ trainOutcome: 'success', releaseConclusion: 'success', jobs, jobConclusion: 'success' });
   assert.strictEqual(r.action, 'success',
     'a cancelled sibling must not turn a successful train run into a reported failure');
   // Inline literal, not the iss() helper: that is declared further down and a
@@ -133,12 +134,12 @@ check('REGRESSION: a sibling job with a FAILED STEP must not be attributed to th
   // OTHER sibling with a failed step still inverted a green train through
   // corroboration_override instead of cancelled_unattributed. Now an allowlist.
   const jobs = [
-    job('Update • Lint • Test • Release', [step('Publish', 'success')], 'success'),
+    job('Update • Lint • Test', [step('Publish', 'success')], 'success'),
     job('Notify Slack', [step('Post', 'failure')], 'failure'),
   ];
   const r = classifyOutcome({
-    trainOutcome: 'success', jobs, jobConclusion: 'success',
-    trainJobName: 'Update • Lint • Test • Release',
+    trainOutcome: 'success', releaseConclusion: 'success', jobs, jobConclusion: 'success',
+    trainJobNames: 'Update • Lint • Test',
   });
   assert.strictEqual(r.action, 'success', 'a failed sibling step must not redden a green train');
   assert.strictEqual(decideTransition({ outcome: r, openIssues: [{ number: 42, body: '' }] }).kind, 'close',
@@ -148,20 +149,82 @@ check('REGRESSION: a sibling job with a FAILED STEP must not be attributed to th
 check('REGRESSION: an unknown train job name yields NO corroboration, not WRONG corroboration', () => {
   const jobs = [job('Some Other Job', [step('X', 'failure')], 'failure')];
   const r = classifyOutcome({
-    trainOutcome: 'success', jobs, jobConclusion: 'success', trainJobName: 'Renamed Job',
+    trainOutcome: 'success', releaseConclusion: 'success', jobs, jobConclusion: 'success', trainJobNames: 'Renamed Job',
   });
   assert.strictEqual(r.action, 'success',
-    'a stale TRAIN_JOB_NAME must fall back to the enum rather than attributing a stranger\'s failure');
+    'a stale TRAIN_JOB_NAMES must fall back to the enum rather than attributing a stranger\'s failure');
 });
 
 check('REGRESSION: the train job\'s OWN failed step still corroborates', () => {
-  const jobs = [job('Update • Lint • Test • Release', [step('Unit tests', 'failure')], 'failure')];
+  const jobs = [job('Update • Lint • Test', [step('Unit tests', 'failure')], 'failure')];
   const r = classifyOutcome({
     trainOutcome: 'success', jobs, jobConclusion: 'failure',
-    trainJobName: 'Update • Lint • Test • Release',
+    trainJobNames: 'Update • Lint • Test',
   });
   assert.strictEqual(r.action, 'failure', 'the allowlist must not disable corroboration for the train itself');
   assert.strictEqual(r.disagreement, true);
+});
+
+// #863: two train jobs.
+const BOTH = ['Update • Lint • Test', 'Release the update'];
+
+check('#863: TRAIN_JOB_NAMES splits on the separator into exact names', () => {
+  assert.deepStrictEqual(parseJobNames('Update • Lint • Test | Release the update'), BOTH);
+  assert.deepStrictEqual(parseJobNames(undefined), []);
+});
+
+check('#863: a failed release-job step corroborates, a sibling still does not', () => {
+  const jobs = [
+    job(BOTH[0], [step('Unit tests', 'success')], 'success'),
+    job(BOTH[1], [step('Verify the bundle', 'failure')], 'failure'),
+    job('Notify Slack', [step('Post', 'failure')], 'failure'),
+  ];
+  const r = classifyOutcome({ jobs, jobConclusion: 'success', releaseConclusion: 'failure', updateNeeded: true, trainJobNames: BOTH });
+  assert.strictEqual(r.reason, 'release_job_failure');
+  assert.strictEqual(r.failingStep.step, 'Verify the bundle');
+});
+
+for (const result of ['failure', 'cancelled', 'skipped']) {
+  check(`#863: an update that was built but not released (${result}) is a named failure`, () => {
+    const r = classifyOutcome({ jobConclusion: 'success', releaseConclusion: result, updateNeeded: true });
+    assert.strictEqual(r.action, 'failure');
+    assert.strictEqual(r.reason, `release_job_${result}`);
+  });
+}
+
+check('#863: a release job cancelled without a failing step carries the cancellation note', () => {
+  const outcome = classifyOutcome({ jobConclusion: 'success', releaseConclusion: 'cancelled', updateNeeded: true });
+  assert.ok(/Unattributed cancellation/.test(buildIssueBody({ outcome })));
+});
+
+check('#863: a missing release result on an update is a failure, not a pass', () => {
+  assert.strictEqual(classifyOutcome({ trainOutcome: 'success', jobConclusion: 'success', updateNeeded: true }).reason, 'release_job_unknown');
+});
+
+for (const releaseConclusion of ['skipped', 'failure', 'cancelled', undefined]) {
+  check(`#863: success claimed while the release job is ${releaseConclusion} keeps the issue open`, () => {
+    const r = classifyOutcome({ trainOutcome: 'success', jobConclusion: 'success', releaseConclusion, updateNeeded: false });
+    assert.strictEqual(r.action, 'failure');
+    assert.strictEqual(r.reason, 'success_without_release');
+    assert.notStrictEqual(decideTransition({ outcome: r, openIssues: [{ number: 1, body: '' }] }).kind, 'close');
+  });
+}
+
+check('#863: the skipped release job of a quiet night is ignored', () => {
+  const r = classifyOutcome({ trainOutcome: 'noop_up_to_date', jobConclusion: 'success', releaseConclusion: 'skipped', updateNeeded: false });
+  assert.strictEqual(r.action, 'ignore');
+});
+
+check('#863: a released update closes the issue', () => {
+  const r = classifyOutcome({ trainOutcome: 'success', jobConclusion: 'success', releaseConclusion: 'success', updateNeeded: true });
+  assert.strictEqual(r.action, 'success');
+});
+
+check('#863: a build failure keeps its own reason when the release is skipped', () => {
+  const jobs = [job(BOTH[0], [step('Unit tests', 'failure')], 'failure')];
+  const r = classifyOutcome({ jobs, jobConclusion: 'failure', releaseConclusion: 'skipped', updateNeeded: true, trainJobNames: BOTH });
+  assert.strictEqual(r.reason, 'outcome_unset_or_unknown');
+  assert.strictEqual(r.failingStep.step, 'Unit tests');
 });
 
 check('REGRESSION: the reporter must not corroborate against its own job', () => {
@@ -169,7 +232,7 @@ check('REGRESSION: the reporter must not corroborate against its own job', () =>
     job('Report train failure', [step('Report', 'failure')], 'failure'),
     job('Update', [step('Publish', 'success')], 'success'),
   ];
-  const r = classifyOutcome({ trainOutcome: 'success', jobs, jobConclusion: 'success' });
+  const r = classifyOutcome({ trainOutcome: 'success', releaseConclusion: 'success', jobs, jobConclusion: 'success' });
   assert.strictEqual(r.action, 'success',
     'a failure inside the reporter job itself must not be read as a train failure');
 });
@@ -179,7 +242,7 @@ check('REGRESSION: classification survives the jobs API being unavailable', () =
   // must never cost the notification.
   assert.strictEqual(classifyOutcome({ trainOutcome: undefined, jobs: [] }).action, 'failure');
   assert.strictEqual(classifyOutcome({ trainOutcome: 'noop_up_to_date', jobs: [] }).action, 'ignore');
-  assert.strictEqual(classifyOutcome({ trainOutcome: 'success', jobs: [] }).action, 'success');
+  assert.strictEqual(classifyOutcome({ trainOutcome: 'success', releaseConclusion: 'success', jobs: [] }).action, 'success');
 });
 
 // ---------------------------------------------------------------------------
@@ -484,7 +547,7 @@ check('direct-invocation check uses a real file URL', () => {
 });
 
 check('the needed job result is used, not a scan of the run', () => {
-  assert.ok(/TRAIN_JOB_RESULT/.test(SRC),
+  assert.ok(/TRAIN_BUILD_RESULT/.test(SRC) && /TRAIN_RELEASE_RESULT/.test(SRC),
     'jobConclusion must come from needs.<job>.result so a cancelled sibling is not attributed to the train');
 });
 
