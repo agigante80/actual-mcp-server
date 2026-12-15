@@ -168,7 +168,7 @@ await check('a transfer counts as use for an account, a payee and a category ali
   const text = render({ date: '2026-11-13' });
   assert.ok(text.includes(S1), text.split('\n')[0]);
   assert.ok(text.includes(S5));
-  assert.ok(text.includes('Every group also has a transferCount, the number of transfers counted under it (for a category, a transfer to or from an off-budget account that carries the category); transactionCount does not include transfers, so a group with transactionCount 0 and a transferCount above 0 is in use. Anything missing from a result had no transaction and no transfer in the window.'));
+  assert.ok(text.includes('Every group also has a transferCount, the number of transfers counted under it; transactionCount does not include transfers, except the categorized on-budget side of a transfer to or from an off-budget account, which counts as a transaction of its category. A group with transactionCount 0 and a transferCount above 0 is in use. Anything missing from a result had no transaction and no transfer in the window.'));
   assert.ok(!text.includes('Account groups also have'), 'every group carries transferCount, not only account groups');
 });
 await check('step 1 names the real group fields, not a generic id and name (#780)', () => {

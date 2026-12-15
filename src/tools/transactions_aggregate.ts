@@ -67,10 +67,10 @@ export default createTool({
   description: [
     'Deterministically aggregate posted transactions over an inclusive date range using integer cents.',
     'Split parents are excluded and split children are counted once.',
-    'Transfers are identified only by transfer_id and never count as spending or income.',
+    'Transfers (transfer_id) are not spending or income, except a categorized on-budget leg of an off-budget transfer, which counts by its category as in Actual\'s budget.',
     'Positive non-income-category transactions are credits; positive uncategorized transactions are reported separately as uncategorizedInflows.',
     'groupBy accepts one dimension or an array of month, category, category_group, payee, and account.',
-    'includeIncome defaults to false. excludeTransfers defaults to true; when false, transfers stay in separate transferInflow and transferOutflow fields, and a transfer to an off-budget account shows only its on-budget leg.',
+    'includeIncome defaults to false. excludeTransfers defaults to true; when false, transfers stay in separate transferInflow and transferOutflow fields, and an uncategorized transfer to an off-budget account shows only its on-budget leg.',
     'Off-budget accounts are left out unless accountIds names them; excludedOffBudget lists any left out.',
     'Amounts are in cents: $100.00 = 10000. Dates are YYYY-MM-DD.',
   ].join(' '),

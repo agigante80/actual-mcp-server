@@ -2083,6 +2083,42 @@ payee: payee.id,
     expect(named.excludedOffBudget).toBeUndefined();
   });
 
+  // #884 (ADR 0005): the categorized on-budget leg of a transfer into an off-budget account counts by its
+  // category, as Actual's budget does. A mortgage-shaped transfer of 150000 from a fresh on-budget
+  // account into a fresh off-budget one is given a category afterwards (the transfer action takes
+  // none); a second transfer of 5000 stays uncategorized. Grouped by category over the on-budget
+  // account: the category shows 150000 of spending and no transfer; the uncategorized one stays a
+  // transfer (NEGATIVE), in no expenseOutflow. Both accounts are deleted by the fixture cleanup.
+  test('summarize_transactions grouped - counts a categorized transfer to an off-budget account by its category (#884)', async ({ mcp, makeAccount, makeCategoryGroup, makeCategory }) => {
+    const group = await makeCategoryGroup();
+    const category = await makeCategory({ group });
+    const onBudget = await makeAccount();
+    const offBudget = await makeAccount();
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: offBudget.id, offbudget: true });
+    await mcp.call('manage_transactions', { action: 'transfer', from_account: onBudget.id, to_account: offBudget.id, amount: 150000, date: today() });
+    await mcp.call('manage_transactions', { action: 'transfer', from_account: onBudget.id, to_account: offBudget.id, amount: 5000, date: today() });
+    const found = await mcp.call('search_transactions', { by: 'account', account_id: onBudget.id });
+    const leg = ((Array.isArray(found) ? found : (found?.result ?? [])) as { id: string; amount: number }[]).find((t) => t.amount === -150000);
+    expect(leg, 'the on-budget leg of the 150000 transfer').toBeTruthy();
+    await mcp.call('manage_transactions', { action: 'update', id: leg!.id, category: category.id });
+    type Agg = {
+      groups: { categoryId?: string | null; expenseOutflow: number; transactionCount: number; transferCount: number; transferOutflow: number }[];
+      totals: { expenseOutflow: number; transferOutflow: number };
+    };
+    const unwrap = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as Agg;
+    const r = unwrap(await mcp.call('summarize_transactions', {
+      report: 'grouped', start_date: today(), end_date: today(), group_by: 'category', account_ids: [onBudget.id], exclude_transfers: false,
+    }));
+    const g = r.groups.find((x) => x.categoryId === category.id);
+    expect(g?.expenseOutflow).toBe(150000);
+    expect(g?.transactionCount).toBe(1);
+    expect(g?.transferCount).toBe(0);
+    expect(g?.transferOutflow).toBe(0);
+    // NEGATIVE: the uncategorized transfer is a transfer, in no expenseOutflow.
+    expect(r.totals.expenseOutflow).toBe(150000);
+    expect(r.totals.transferOutflow).toBe(5000);
+  });
+
   // #424 NEGATIVE: a category NAME passed as categoryIds is refused with the resolved id (#388),
   // not silently ignored and not a bare "Invalid uuid".
   test('summarize_transactions grouped - ERROR: a category NAME filter is refused with the resolved id', async ({ mcp, makeCategoryGroup, makeCategory }) => {
@@ -7080,6 +7116,37 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     const ghostId = '00000000-0000-4000-8000-000000000881';
     await expect(mcp.call('actual_transactions_aggregate', { ...args, accountIds: [ghostId] }))
       .rejects.toThrow(new RegExp(`Account "${ghostId}" not found`));
+  });
+
+  // #884 (ADR 0005): the same scenario as the summarize_transactions grouped row, on the legacy aggregate.
+  test('actual_transactions_aggregate - counts a categorized transfer to an off-budget account by its category (#884)', async ({ mcp, makeAccount, makeCategoryGroup, makeCategory }) => {
+    const group = await makeCategoryGroup();
+    const category = await makeCategory({ group });
+    const onBudget = await makeAccount();
+    const offBudget = await makeAccount();
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: offBudget.id, offbudget: true });
+    await mcp.call('manage_transactions', { action: 'transfer', from_account: onBudget.id, to_account: offBudget.id, amount: 150000, date: today() });
+    await mcp.call('manage_transactions', { action: 'transfer', from_account: onBudget.id, to_account: offBudget.id, amount: 5000, date: today() });
+    const found = await mcp.call('search_transactions', { by: 'account', account_id: onBudget.id });
+    const leg = ((Array.isArray(found) ? found : (found?.result ?? [])) as { id: string; amount: number }[]).find((t) => t.amount === -150000);
+    expect(leg, 'the on-budget leg of the 150000 transfer').toBeTruthy();
+    await mcp.call('manage_transactions', { action: 'update', id: leg!.id, category: category.id });
+    type Agg = {
+      groups: { categoryId?: string | null; expenseOutflow: number; transactionCount: number; transferCount: number; transferOutflow: number }[];
+      totals: { expenseOutflow: number; transferOutflow: number };
+    };
+    const unwrap = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as Agg;
+    const r = unwrap(await mcp.call('actual_transactions_aggregate', {
+      startDate: today(), endDate: today(), groupBy: 'category', accountIds: [onBudget.id], excludeTransfers: false,
+    }));
+    const g = r.groups.find((x) => x.categoryId === category.id);
+    expect(g?.expenseOutflow).toBe(150000);
+    expect(g?.transactionCount).toBe(1);
+    expect(g?.transferCount).toBe(0);
+    expect(g?.transferOutflow).toBe(0);
+    // NEGATIVE: the uncategorized transfer is a transfer, in no expenseOutflow.
+    expect(r.totals.expenseOutflow).toBe(150000);
+    expect(r.totals.transferOutflow).toBe(5000);
   });
 
   test('actual_transactions_summary_by_category - answers', async ({ mcp }) => {

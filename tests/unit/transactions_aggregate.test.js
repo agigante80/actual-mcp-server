@@ -247,6 +247,127 @@ check('POSITIVE: with no off-budget rows the result carries no excludedOffBudget
   assert.strictEqual(r.totals.expenseOutflow, 1000);
 });
 
+console.log('\n[transactions-aggregate] categorized transfers to off-budget accounts (#884, ADR 0005)');
+
+// A categorized on-budget leg of a transfer to or from an off-budget account counts by its category,
+// as Actual's budget "spent" and Spending report count it. Every other transfer stays a transfer.
+const xAccounts = [
+  { id: 'chk', name: 'Checking', offbudget: false },
+  { id: 'sav', name: 'Savings', offbudget: 0 },
+  { id: 'loan', name: 'Mortgage', offbudget: true },
+  { id: 'inv', name: 'Brokerage', offbudget: 1 },
+];
+const xCategories = [
+  { id: 'cat-house', name: 'Housing', is_income: false, group: 'grp-1' },
+  { id: 'cat-inc', name: 'Salary', is_income: true, group: 'grp-1' },
+];
+const xPayees = [
+  { id: 'p-loan', name: 'Mortgage', transfer_acct: 'loan' },
+  { id: 'p-none', name: 'Unknown transfer' },
+];
+function xSnapshot(transactions, transferCounterparts = []) {
+  return { transactions, transferCounterparts, accounts: xAccounts, categories: xCategories, categoryGroups, payees: xPayees };
+}
+const mortgage = () => xSnapshot([
+  { id: 'm-out', date: '2025-02-01', amount: -150000, account: 'chk', category: 'cat-house', transfer_id: 'm-in', payee: 'p-loan' },
+  { id: 'm-in', date: '2025-02-01', amount: 150000, account: 'loan', transfer_id: 'm-out' },
+]);
+const byCat = (r, id) => r.groups.find((g) => g.categoryId === id);
+
+check('POSITIVE: a categorized mortgage payment to an off-budget loan counts as spending', () => {
+  const r = aggregateTransactions(mortgage(), { ...dateRange, groupBy: ['category'], includeIncome: false, excludeTransfers: true });
+  const g = byCat(r, 'cat-house');
+  assert.ok(g, 'the Housing group exists');
+  assert.strictEqual(g.expenseOutflow, 150000);
+  assert.strictEqual(g.transactionCount, 1);
+  assert.strictEqual(g.transferOutflow, 0);
+  assert.strictEqual(g.transferCount, 0);
+});
+
+check('POSITIVE: it counts as spending whatever excludeTransfers is', () => {
+  const r = aggregateTransactions(mortgage(), { ...dateRange, groupBy: ['category'], includeIncome: false, excludeTransfers: false });
+  const g = byCat(r, 'cat-house');
+  assert.strictEqual(g.expenseOutflow, 150000);
+  assert.strictEqual(g.transferOutflow, 0);
+  assert.strictEqual(g.transferCount, 0);
+});
+
+check('POSITIVE: a categorized inflow from an off-budget account is a credit, counterpart outside the window', () => {
+  const r = aggregateTransactions(xSnapshot(
+    [{ id: 'i-in', date: '2025-02-03', amount: 20000, account: 'chk', category: 'cat-house', transfer_id: 'i-out' }],
+    [{ id: 'i-out', date: '2024-12-30', amount: -20000, account: 'inv', transfer_id: 'i-in' }],
+  ), { ...dateRange, groupBy: ['category'], includeIncome: false, excludeTransfers: true });
+  const g = byCat(r, 'cat-house');
+  assert.strictEqual(g.credits, 20000);
+  assert.strictEqual(g.expenseOutflow, 0);
+});
+
+check('POSITIVE: the counterpart is resolved by the payee transfer_acct alone', () => {
+  const r = aggregateTransactions(xSnapshot([
+    { id: 'p-out', date: '2025-02-01', amount: -150000, account: 'chk', category: 'cat-house', transfer_id: 'gone', payee: 'p-loan' },
+  ]), { ...dateRange, groupBy: ['category'], includeIncome: false, excludeTransfers: true });
+  const g = byCat(r, 'cat-house');
+  assert.strictEqual(g.expenseOutflow, 150000);
+  assert.strictEqual(g.transactionCount, 1);
+});
+
+check('POSITIVE: budget_cleanup sees the category in use through transactionCount', () => {
+  const r = aggregateTransactions(xSnapshot([
+    { id: 'b-out', date: '2025-02-01', amount: -5000, account: 'chk', category: 'cat-house', transfer_id: 'b-in' },
+    { id: 'b-in', date: '2025-02-01', amount: 5000, account: 'inv', transfer_id: 'b-out' },
+  ]), { ...dateRange, groupBy: ['category'], includeIncome: true, excludeTransfers: false });
+  const g = byCat(r, 'cat-house');
+  assert.strictEqual(g.transactionCount, 1);
+  assert.strictEqual(g.transferCount, 0);
+});
+
+check('NEGATIVE: a categorized transfer between two on-budget accounts stays a transfer', () => {
+  const r = aggregateTransactions(xSnapshot([
+    { id: 'o-out', date: '2025-02-01', amount: -5000, account: 'chk', category: 'cat-house', transfer_id: 'o-in' },
+    { id: 'o-in', date: '2025-02-01', amount: 5000, account: 'sav', transfer_id: 'o-out' },
+  ]), { ...dateRange, groupBy: ['category'], includeIncome: false, excludeTransfers: false });
+  const g = byCat(r, 'cat-house');
+  assert.strictEqual(g.transferOutflow, 5000);
+  assert.strictEqual(g.transferCount, 1);
+  assert.strictEqual(g.expenseOutflow, 0);
+  assert.strictEqual(g.transactionCount, 0);
+});
+
+check('NEGATIVE: an uncategorized move into an off-budget account stays a transfer', () => {
+  const r = aggregateTransactions(xSnapshot([
+    { id: 'u-out', date: '2025-02-01', amount: -5000, account: 'chk', transfer_id: 'u-in' },
+    { id: 'u-in', date: '2025-02-01', amount: 5000, account: 'inv', transfer_id: 'u-out' },
+  ]), { ...dateRange, groupBy: ['month'], includeIncome: false, excludeTransfers: false });
+  assert.strictEqual(r.totals.transferOutflow, 5000);
+  assert.strictEqual(r.totals.expenseOutflow, 0);
+});
+
+check('NEGATIVE: a categorized transfer with an unresolvable counterpart stays a transfer', () => {
+  const r = aggregateTransactions(xSnapshot([
+    { id: 'n-out', date: '2025-02-01', amount: -5000, account: 'chk', category: 'cat-house', transfer_id: 'gone', payee: 'p-none' },
+  ]), { ...dateRange, groupBy: ['month'], includeIncome: false, excludeTransfers: false });
+  assert.strictEqual(r.totals.transferOutflow, 5000);
+  assert.strictEqual(r.totals.expenseOutflow, 0);
+});
+
+check('NEGATIVE: a categorized income-category leg stays out without includeIncome', () => {
+  const r = aggregateTransactions(xSnapshot(
+    [{ id: 'y-in', date: '2025-02-03', amount: 20000, account: 'chk', category: 'cat-inc', transfer_id: 'y-out' }],
+    [{ id: 'y-out', date: '2025-02-03', amount: -20000, account: 'inv', transfer_id: 'y-in' }],
+  ), { ...dateRange, groupBy: ['month'], includeIncome: false, excludeTransfers: false });
+  assert.strictEqual(r.totals.income, 0);
+  assert.strictEqual(r.totals.credits, 0);
+  assert.strictEqual(r.totals.transferInflow, 0);
+  assert.strictEqual(r.groups.length, 0, 'the row is in no group');
+});
+
+check('NEGATIVE: the off-budget leg itself is still left out', () => {
+  const r = aggregateTransactions(mortgage(), { ...dateRange, groupBy: ['category'], includeIncome: false, excludeTransfers: false });
+  assert.strictEqual(r.excludedOffBudget.transferCount, 1);
+  assert.deepStrictEqual(r.excludedOffBudget.accounts.map((a) => a.id), ['loan']);
+  assert.strictEqual(r.totals.transferInflow, 0, 'the loan-side inflow is in no group');
+});
+
 console.log('\n[transactions-aggregate] tool surface (#388 resolveFilterId + validation)');
 
 // Stub the adapter read so the tool runs offline; resolveFilterId then resolves against the
