@@ -14,6 +14,9 @@
 // this backwards (the version check and the cancellation guard), so it is
 // stated once, here, and applied at every decision point.
 //
+// Since #863 the train is two jobs: update-and-test (npm, no credential) and
+// release-update (App token, no npm). This reports on both, as one train.
+//
 // SECURITY: this runs in its own job (`report-train-failure`) holding only
 // `issues: write` and `actions: read`. It never checks out with the App
 // installation token and never runs `npm install`, so neither the token nor
@@ -83,7 +86,15 @@ export function validateVersion(raw) {
  *  it runs, and reading its own state would make the reporter self-referential. */
 export const REPORTER_JOB_NAME = 'Report train failure';
 
-/** Every failed step belonging to the TRAIN job, by allowlist.
+/** Separator of TRAIN_JOB_NAMES. Job names are ours, and none contains it. */
+export const JOB_NAME_SEPARATOR = '|';
+
+/** Split TRAIN_JOB_NAMES into exact job names. */
+export function parseJobNames(raw) {
+  return String(raw ?? '').split(JOB_NAME_SEPARATOR).map((n) => n.trim()).filter(Boolean);
+}
+
+/** Every failed step belonging to the TRAIN jobs, by allowlist.
  *
  *  An allowlist, not a denylist. Skipping only the reporter's own job left the
  *  original inversion reachable through a different door: any OTHER sibling job
@@ -91,14 +102,15 @@ export const REPORTER_JOB_NAME = 'Report train failure';
  *  reported as a failure and the open issue was not closed. Latent with two
  *  jobs, live on the third.
  *
- *  Failure direction is deliberate: an unknown or stale `trainJobName` yields NO
+ *  Failure direction is deliberate: an unknown or stale `trainJobNames` yields NO
  *  corroboration rather than WRONG corroboration, falling back to TRAIN_OUTCOME,
  *  which `if: success()` already makes fail-closed. */
-function collectFailedSteps(jobs, trainJobName) {
+function collectFailedSteps(jobs, trainJobNames) {
+  const names = [trainJobNames ?? []].flat().filter(Boolean);
   const out = [];
   for (const job of Array.isArray(jobs) ? jobs : []) {
     if (job?.name === REPORTER_JOB_NAME) continue;
-    if (trainJobName && job?.name !== trainJobName) continue;
+    if (names.length > 0 && !names.includes(job?.name)) continue;
     for (const step of Array.isArray(job?.steps) ? job.steps : []) {
       if (step?.conclusion === 'failure') {
         out.push({ job: job.name ?? null, step: step.name ?? null });
@@ -117,15 +129,32 @@ function collectFailedSteps(jobs, trainJobName) {
  * noop_up_to_date and then goes red on the always()-guarded Docker cleanup
  * step would leave this script doing nothing on a red run.
  *
+ * `jobConclusion` is the build job's result and `releaseConclusion` the release
+ * job's (#863). The release job is SKIPPED on every quiet night, so its result
+ * counts only when the build handed it an update.
+ *
  * @returns {{ action: 'failure'|'success'|'ignore', reason: string,
  *             failingStep: {job: string|null, step: string|null}|null,
  *             disagreement: boolean }}
  */
-export function classifyOutcome({ trainOutcome, jobs = [], jobConclusion, trainJobName } = {}) {
-  const failed = collectFailedSteps(jobs, trainJobName);
+export function classifyOutcome({
+  trainOutcome, jobs = [], jobConclusion, releaseConclusion, updateNeeded = false, trainJobNames,
+} = {}) {
+  const failed = collectFailedSteps(jobs, trainJobNames);
   const failingStep = failed.length > 0 ? failed[0] : null;
 
-  // `jobConclusion` is the result of the ONE job this reporter needs, taken from
+  // #863: the build passed and handed an update over, but it was not released. Named
+  // before the enum check, which would only say the outcome is unset.
+  if (updateNeeded && jobConclusion === 'success' && releaseConclusion !== 'success') {
+    return {
+      action: 'failure',
+      reason: `release_job_${releaseConclusion || 'unknown'}`,
+      failingStep,
+      disagreement: false,
+    };
+  }
+
+  // `jobConclusion` is the result of a job this reporter needs, taken from
   // `needs.<job>.result`, not derived by scanning the run. Scanning was wrong: a
   // cancelled SIBLING job would preempt the success branch below, so a genuinely
   // successful publish alongside any cancelled job would be reported as a train
@@ -161,6 +190,12 @@ export function classifyOutcome({ trainOutcome, jobs = [], jobConclusion, trainJ
   }
 
   if (trainOutcome === 'success') {
+    // #863: the build job runs third-party code and shares this variable through a
+    // fallback. Only a release job that succeeded can back the claim; anything else
+    // would let a compromised build close an open failure ticket.
+    if (releaseConclusion !== 'success') {
+      return { action: 'failure', reason: 'success_without_release', failingStep: null, disagreement: false };
+    }
     return { action: 'success', reason: 'outcome_success', failingStep: null, disagreement: false };
   }
 
@@ -239,7 +274,8 @@ export function buildIssueBody({
     );
   }
 
-  if (outcome?.reason === 'cancelled_unattributed') {
+  if (outcome?.reason === 'cancelled_unattributed'
+    || (outcome?.reason === 'release_job_cancelled' && !failingStep)) {
     lines.push(
       '',
       '> **Unattributed cancellation.** The job was cancelled with no failing step.',
@@ -412,10 +448,14 @@ async function main() {
   }
 
   // Authoritative, and NOT derived by scanning the run: see classifyOutcome.
-  const jobConclusion = process.env.TRAIN_JOB_RESULT || undefined;
+  const jobConclusion = process.env.TRAIN_BUILD_RESULT || undefined;
+  const releaseConclusion = process.env.TRAIN_RELEASE_RESULT || undefined;
 
   const outcome = classifyOutcome({
-    trainOutcome, jobs, jobConclusion, trainJobName: process.env.TRAIN_JOB_NAME,
+    trainOutcome, jobs, jobConclusion, releaseConclusion,
+    // The release job's `if:` compares without regard to case, so this does too.
+    updateNeeded: process.env.TRAIN_UPDATE_NEEDED?.toLowerCase() === 'true',
+    trainJobNames: parseJobNames(process.env.TRAIN_JOB_NAMES),
   });
   const isFailure = outcome.action === 'failure';
 

@@ -258,7 +258,7 @@ export function decidePreflight({
 
 // ---------------------------------------------------------------------------
 // I/O shell. Registry READS only: this must never run `npm install`, so it does
-// not widen what the update-test-release job executes.
+// not widen what the update-and-test job executes.
 // ---------------------------------------------------------------------------
 
 async function main() {

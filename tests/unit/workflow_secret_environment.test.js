@@ -9,6 +9,9 @@
 //   - any other secrets.* name must be on the repository-wide allowlist
 //   - a gated job never interpolates a dispatch input into a `run:` script
 //     (pass it through env:, #694 docker_tag_suffix)
+// #863 adds the split inside dependency-update.yml: a job that runs npm code holds no
+// credential and no write scope, and the job that holds the App token runs no npm or
+// node code (checkTrustSplit below).
 // The environments, their policies and the rulesets that protect the trusted
 // refs live in repository settings; docs/explanation/security-and-privacy.md is
 // their versioned record. A new file rather than a case in
@@ -94,6 +97,55 @@ export function checkWorkflow(doc) {
   return { messages, gated };
 }
 
+// #863. Keyed on behaviour, so a new or renamed job is covered too. "Runs third-party
+// code" means a `run:` line calls a package manager; "mints the App token" means a step
+// uses create-github-app-token or reads APP_PRIVATE_KEY. Code reached through a script
+// or an action that hides its npm call is not seen.
+const PACKAGE_MANAGER = /(?<![\w@/.-])(?:npm|npx|pnpm|yarn|corepack)(?![\w/.-])/;
+const NODE_CODE = /(?<![\w@/.-])(?:node|tsx)(?![\w/.-])|node_modules/;
+const CROSS_VALUE = /\b(?:needs|steps)\s*[.[]/;
+
+export function checkTrustSplit(doc) {
+  const messages = [];
+  for (const [id, job] of Object.entries(doc.jobs || {})) {
+    const steps = job.steps || [];
+    const script = (s) => String(s.run ?? '').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+    const uses = (s, name) => String(s.uses ?? '').startsWith(name);
+    const thirdParty = steps.some((s) => PACKAGE_MANAGER.test(script(s)));
+    const mints = steps.some((s) => uses(s, 'actions/create-github-app-token'))
+      || JSON.stringify(job).includes('APP_PRIVATE_KEY');
+
+    if (mints && thirdParty) messages.push(`job ${id} runs third-party code (npm) and also mints the App token (#863)`);
+    if (mints && (thirdParty || steps.some((s) =>
+      NODE_CODE.test(script(s)) || uses(s, 'actions/setup-node') || uses(s, 'actions/cache')))) {
+      messages.push('release job must not run npm, npx, node_modules code or setup-node (#863)');
+    }
+    if (thirdParty) {
+      const granted = job.permissions ?? doc.permissions;
+      // No block at all means the repository default, which this file cannot see.
+      const readOnly = granted && typeof granted === 'object'
+        ? !Object.values(granted).includes('write') : granted === 'read-all';
+      if (!readOnly) messages.push(`job ${id} runs third-party code and holds a write scope (#863)`);
+      if (/secrets\s*[.[)]|github\.token|create-github-app-token/.test(JSON.stringify(job))) {
+        messages.push(`job ${id} runs third-party code and reads a credential (#863)`);
+      }
+      if (steps.some((s) => uses(s, 'actions/checkout') && s.with?.['persist-credentials'] !== false)) {
+        messages.push(`job ${id} runs third-party code and keeps the checkout credential on disk (#863)`);
+      }
+    }
+    if (job.needs === undefined) continue;
+    for (const s of steps) {
+      if ([...script(s).matchAll(EXPRESSION)].some((m) => CROSS_VALUE.test(m[1]))) {
+        messages.push(`step "${s.name}": cross-job values must reach the shell through env: (#863)`);
+      }
+      if (uses(s, 'actions/download-artifact') && !String(s.with?.path ?? '').startsWith('${{ runner.temp }}/')) {
+        messages.push('the handoff artifact must be downloaded outside the checkout (#863)');
+      }
+    }
+  }
+  return messages;
+}
+
 const committed = Object.fromEntries(
   WORKFLOWS.map((f) => [f, readFileSync(join(ROOT, '.github', 'workflows', f), 'utf8')]),
 );
@@ -129,7 +181,7 @@ check('the check gates exactly the six credential jobs', () => {
   const gated = { ...checkWorkflow(load('ci-cd.yml')).gated, ...checkWorkflow(load('dependency-update.yml')).gated };
   const want = {
     'docker-build': 'docker', 'docker-publish': 'docker', 'docker-hub-description': 'docker',
-    'npm-publish': 'release', 'mcp-registry-publish': 'release', 'update-test-release': 'release',
+    'npm-publish': 'release', 'mcp-registry-publish': 'release', 'release-update': 'release',
   };
   if (!same(Object.keys(gated).sort(), Object.keys(want).sort())) throw new Error(`gated ${JSON.stringify(gated)}`);
   return Object.entries(want).every(([j, e]) => gated[j] === e);
@@ -163,14 +215,14 @@ check('a job that drops the environment is refused', () => {
 
 check('a secret under the wrong environment is refused', () => {
   const doc = load('dependency-update.yml');
-  doc.jobs['update-test-release'].environment = 'docker';
-  return expectMessages(doc, ['job update-test-release references secrets.APP_PRIVATE_KEY without environment: release']);
+  doc.jobs['release-update'].environment = 'docker';
+  return expectMessages(doc, ['job release-update references secrets.APP_PRIVATE_KEY without environment: release']);
 });
 
 check('an expression environment does not satisfy the requirement', () => {
   const doc = load('dependency-update.yml');
-  doc.jobs['update-test-release'].environment = '${{ inputs.env }}';
-  return expectMessages(doc, ['job update-test-release references secrets.APP_PRIVATE_KEY without environment: release']);
+  doc.jobs['release-update'].environment = '${{ inputs.env }}';
+  return expectMessages(doc, ['job release-update references secrets.APP_PRIVATE_KEY without environment: release']);
 });
 
 check('an OIDC publish job without the environment is refused', () => {
@@ -288,6 +340,108 @@ for (const bad of ['x;id', '$(id)', 'a b', 'a\nb', 'a'.repeat(65)]) {
     return r.code === 1 && r.out === REFUSAL;
   });
 }
+
+// #863: the trust split. Each negative changes the committed workflow in one way.
+const UPDATER = 'dependency-update.yml';
+const BUILD = 'update-and-test';
+const RELEASE = 'release-update';
+const NO_NODE = 'release job must not run npm, npx, node_modules code or setup-node (#863)';
+const WRITE_SCOPE = `job ${BUILD} runs third-party code and holds a write scope (#863)`;
+
+check('the updater keeps npm code and the App token in different jobs', () => {
+  const doc = load(UPDATER);
+  if (!doc.jobs[BUILD].steps.some((s) => /npm install @actual-app\/api/.test(s.run ?? ''))) throw new Error('the build job no longer installs the update');
+  if (!doc.jobs[RELEASE].steps.some((s) => s.id === 'token')) throw new Error('the release job no longer mints the token');
+  const messages = checkTrustSplit(doc);
+  if (messages.length) throw new Error(JSON.stringify(messages));
+  return true;
+});
+
+function splitNegative(label, mutate, expected) {
+  check(`refused: ${label}`, () => {
+    const doc = load(UPDATER);
+    mutate(doc.jobs, doc);
+    const messages = checkTrustSplit(doc);
+    if (!same(messages, expected)) throw new Error(`got ${JSON.stringify(messages)}`);
+    return true;
+  });
+}
+splitNegative('npm in the job that mints the token', (j) => j[RELEASE].steps.push({ name: 'x', run: 'npm ci' }), [
+  `job ${RELEASE} runs third-party code (npm) and also mints the App token (#863)`,
+  NO_NODE,
+  `job ${RELEASE} runs third-party code and reads a credential (#863)`,
+  `job ${RELEASE} runs third-party code and keeps the checkout credential on disk (#863)`,
+]);
+splitNegative('the token minted in the build job', (j) => j[BUILD].steps.push(j[RELEASE].steps[0]), [
+  `job ${BUILD} runs third-party code (npm) and also mints the App token (#863)`,
+  NO_NODE,
+  `job ${BUILD} runs third-party code and reads a credential (#863)`,
+]);
+splitNegative('a node script in the release job', (j) => j[RELEASE].steps.push({ run: 'node scripts/x.mjs' }), [NO_NODE]);
+splitNegative('a node_modules binary in the release job', (j) => j[RELEASE].steps.push({ run: './node_modules/.bin/tsc' }), [NO_NODE]);
+splitNegative('setup-node in the release job', (j) => j[RELEASE].steps.push({ uses: 'actions/setup-node@v7' }), [NO_NODE]);
+splitNegative('a cache restore in the release job', (j) => j[RELEASE].steps.push({ uses: 'actions/cache@v5' }), [NO_NODE]);
+for (const scope of ['contents', 'pull-requests', 'packages', 'id-token', 'issues']) {
+  splitNegative(`${scope}: write on the build job`, (j) => { j[BUILD].permissions[scope] = 'write'; }, [WRITE_SCOPE]);
+}
+splitNegative('write-all on the build job', (j) => { j[BUILD].permissions = 'write-all'; }, [WRITE_SCOPE]);
+splitNegative('a write scope inherited from the workflow', (j, doc) => {
+  delete j[BUILD].permissions;
+  doc.permissions = { contents: 'write' };
+}, [WRITE_SCOPE]);
+splitNegative('no permissions block anywhere', (j, doc) => { delete j[BUILD].permissions; delete doc.permissions; }, [WRITE_SCOPE]);
+splitNegative('a secret in the build job', (j) => { j[BUILD].env = { T: '${{ secrets.GITHUB_TOKEN }}' }; },
+  [`job ${BUILD} runs third-party code and reads a credential (#863)`]);
+splitNegative('a build checkout on the default credential setting', (j) => { delete j[BUILD].steps[0].with['persist-credentials']; },
+  [`job ${BUILD} runs third-party code and keeps the checkout credential on disk (#863)`]);
+splitNegative('a build output interpolated into a script', (j) => {
+  j[RELEASE].steps.push({ name: 'Say', run: 'echo "${{ needs.update-and-test.outputs.latest_version }}"' });
+}, ['step "Say": cross-job values must reach the shell through env: (#863)']);
+splitNegative('the bundle downloaded into the checkout', (j) => {
+  delete j[RELEASE].steps.find((s) => /download-artifact/.test(s.uses ?? '')).with.path;
+}, ['the handoff artifact must be downloaded outside the checkout (#863)']);
+
+check('the verifier runs before anything from the bundle reaches a ref', () => {
+  const steps = load(UPDATER).jobs[RELEASE].steps;
+  const at = (re) => steps.findIndex((s) => re.test(s.run ?? ''));
+  const verify = at(/^bash scripts\/verify-release-handoff\.sh /);
+  const push = at(/git push/);
+  return verify > 0 && push > verify && steps[push].env.SHA === '${{ steps.verify.outputs.sha }}'
+    // The tag name too: the build job's outputs are untrusted.
+    && steps[push].env.NEW_VERSION === '${{ steps.verify.outputs.new_version }}'
+    && /git merge --ff-only "\$\{SHA\}"/.test(steps[push].run);
+});
+
+// The verifier refuses anything but these strings, so a reworded commit or branch in
+// the build job would refuse the next real update.
+check('the branch, commit messages and bundle path match what the verifier expects', () => {
+  const { jobs } = load(UPDATER);
+  const verifier = readFileSync(join(ROOT, 'scripts/verify-release-handoff.sh'), 'utf8');
+  const build = jobs[BUILD].steps.map((s) => s.run ?? '').join('\n');
+  const up = jobs[BUILD].steps.find((s) => /upload-artifact/.test(s.uses ?? '')).with;
+  const down = jobs[RELEASE].steps.find((s) => /download-artifact/.test(s.uses ?? '')).with;
+  const verify = jobs[RELEASE].steps.find((s) => s.id === 'verify').run;
+  const pairs = [
+    ['deps/actual-api-${LATEST}', 'deps/actual-api-${api_version}'],
+    ['git commit -m "chore(deps): upgrade @actual-app/api to ${LATEST}"', '"chore(deps): upgrade @actual-app/api to ${api_version}"'],
+    ['git commit -m "chore(release): bump version to ${NEW}"', '"chore(release): bump version to ${new_version}"'],
+  ];
+  return pairs.every(([inBuild, inVerifier]) => build.includes(inBuild) && verifier.includes(inVerifier))
+    && up.name === down.name && up.path === '${{ runner.temp }}/update.bundle'
+    && down.path === '${{ runner.temp }}/handoff' && verify.includes('"${RUNNER_TEMP}/handoff/update.bundle"');
+});
+
+check('the release job needs the build job and only starts for an update', () => {
+  const job = load(UPDATER).jobs[RELEASE];
+  return job.needs === BUILD && job.if === `needs.${BUILD}.outputs.update_needed == 'true'`;
+});
+
+check('develop is synced before the watch, and the watch survives a failed sync', () => {
+  const steps = load(UPDATER).jobs[RELEASE].steps;
+  const sync = steps.findIndex((s) => /git push origin develop/.test(s.run ?? ''));
+  const watch = steps.findIndex((s) => /gh run watch/.test(s.run ?? ''));
+  return sync > 0 && watch > sync && steps[watch].if === "${{ !cancelled() && steps.push.outcome == 'success' }}";
+});
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`);

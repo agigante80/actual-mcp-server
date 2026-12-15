@@ -1,22 +1,23 @@
 name: Dependency Update & Auto-Release
 
 # -----------------------------------------------------------------------------
-# Single self-contained workflow that handles the full dependency update cycle:
+# The full @actual-app/api update cycle, in two jobs split by trust (#863):
 #
-#   1. Check whether @actual-app/api has a new version
-#   2. Create a working branch and install the new version
-#   3. TypeScript build  (lint)
-#   4. Unit tests
-#   5. Docker E2E tests   (full suite)
-#   6.  ↳ only if ALL above are green:
-#          - bump patch version & update docs
-#          - merge the working branch to main (fast-forward, tags included)
-#          - delete the temporary branch
-#          - create a GitHub Release
+#   update-and-test   Runs registry code (npm install scripts) and holds NOTHING:
+#                     no secret, no environment, no write scope.
+#     1. Check whether @actual-app/api has a new version
+#     2. Create a working branch and install the new version
+#     3. TypeScript build, dead code, Node pin, unit tests
+#     4. Docker E2E tests (full suite) and the stdio framing gate
+#     5. Bump the version, re-verify, hand the two commits over as a git bundle
 #
-# Because this is a single sequential job, GitHub automatically stops at the
-# first failing step: no version bump, no merge, no release if CI is red.
-# No PR or auto-merge machinery is needed.
+#   release-update    Holds the App token and runs NO npm or node code.
+#     6. Verify the bundle with scripts/verify-release-handoff.sh from main
+#     7. Fast-forward main, push the tag, fast-forward develop
+#     8. Watch the tag's CI/CD Pipeline, which publishes everything
+#
+# The first failing step ends the run: no merge and no release if anything is red.
+# Why a bundle and not a pushed branch or a late token: docs/architecture/0006-updater-split-by-trust.md.
 # -----------------------------------------------------------------------------
 
 on:
@@ -36,67 +37,61 @@ concurrency:
   group: dependency-update-train
   cancel-in-progress: false
 
+# #863: read only. No job in this file writes to the repository with GITHUB_TOKEN:
+# the release job pushes with the App token it mints itself.
 permissions:
-  contents: write
-  pull-requests: write
-  actions: read      # the publish guard reads ci-cd run status via gh (#261 fix 5)
+  contents: read
 
 jobs:
-  update-test-release:
-    name: Update • Lint • Test • Release
+  # ---------------------------------------------------------------------------
+  # #863: this job runs whatever the npm registry serves (install scripts, then the
+  # new package itself inside build, tests and Docker). Assume that code controls the
+  # whole runner. So the job gets no secret, no environment and no write scope, and
+  # nothing it produces is trusted until the release job has verified it.
+  # Pinned by tests/unit/workflow_secret_environment.test.js.
+  # ---------------------------------------------------------------------------
+  update-and-test:
+    name: Update • Lint • Test
     runs-on: ubuntu-latest
-    # #694: APP_PRIVATE_KEY and OIDC publishing belong to environment `release`,
-    # whose deployment policy allows only main and v* tags. Pinned by
-    # tests/unit/workflow_secret_environment.test.js.
-    environment: release
+    permissions:
+      contents: read
     # The job budget must sit ABOVE the sum of its step caps. A job-level cancel
     # is the unattributable state #325 exists to avoid: GitHub reports it as
     # `cancelled`, not `failed`, and the jobs API cannot say which step ate the
     # budget.
     #
-    # Arithmetic, kept explicit because it has now closed twice:
+    # Arithmetic, kept explicit because it has now closed three times:
     #   Playwright install      15  (#325)
-    #   Docker E2E full         25  (#325)
+    #   Docker E2E full         60  (#863: was 25 while the suite took 45)
     #   stdio framing gate       5  (#323)
-    #   ci-cd watch             30
     #   -------------------------------
-    #   sum                     75
-    #   headroom                10
+    #   sum                     80
+    #   headroom                25  (install, build twice, unit suite twice)
     # Pinned by invariant (p10), which fails if the sum ever meets the cap.
-    timeout-minutes: 85
+    timeout-minutes: 105
 
-    # #325: consumed by the report-train-failure job. `train_outcome` is a CLOSED
-    # enum; the reporter treats unset or unrecognised as a failure, so a job that
-    # dies before the recording step still gets reported.
+    # #325: `train_outcome` is a CLOSED enum; the reporter treats unset or
+    # unrecognised as a failure, so a job that dies before the recording step still
+    # gets reported. This job only ever writes the noop_* values: `success` belongs
+    # to the release job.
     outputs:
-      train_outcome: ${{ steps.outcome.outputs.value }}
+      update_needed: ${{ steps.versions.outputs.update_needed }}
+      current_version: ${{ steps.versions.outputs.current }}
       latest_version: ${{ steps.versions.outputs.latest }}
-    
+      train_outcome: ${{ steps.outcome.outputs.value }}
+
     steps:
       # -----------------------------------------------------------------------
       # 1. Setup
       # -----------------------------------------------------------------------
-      - name: Generate GitHub App token
-        id: token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
-      # The App token (not GITHUB_TOKEN) authenticates the checkout, so every
-      # later push is made by the App bot and triggers downstream workflows.
-      # GITHUB_TOKEN pushes never fire ci-cd.yml, which is how v0.7.12 shipped
-      # with no Docker image (#261 fix 2).
       - name: Checkout main
         uses: actions/checkout@v7
         with:
           ref: main
-          fetch-depth: 0          # full history needed for merge + tagging
-          token: ${{ steps.token.outputs.token }}
-          # Explicit, not default-reliant (#262): the persisted App credential is
-          # what authenticates the pushes to main and the tag; an upstream major
-          # flipping the default would otherwise break the release lane silently.
-          persist-credentials: true
+          # #863: no credential may reach .git/config on a runner that executes
+          # install scripts. The repository is public, so reads need none.
+          persist-credentials: false
+          fetch-depth: 0          # version-bump.js and the bundle need history and tags
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -147,7 +142,6 @@ jobs:
         if: steps.versions.outputs.update_needed == 'true'
         env:
           LATEST: ${{ steps.versions.outputs.latest }}
-          GH_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           BRANCH="deps/actual-api-${LATEST}"
           git config user.name  "github-actions[bot]"
@@ -177,7 +171,9 @@ jobs:
           # if a pattern has already been updated or doesn't exist)
           sed -i "s/@actual-app\/api \^[0-9.]*/@actual-app\/api ^${LATEST}/" README.md || true
 
-          git add -A
+          # -u, not -A: an install script's new files must not ride along (#863). The
+          # release job refuses any path outside its list anyway.
+          git add -u
           git commit -m "chore(deps): upgrade @actual-app/api to ${LATEST}"
           echo "✅ Working branch '$BRANCH' created and committed"
 
@@ -232,7 +228,7 @@ jobs:
       # changes what they inspect, and actionlint does not.
       #
       # It is also already covered on the published tree: ci-cd.yml triggers on
-      # tags with no ref filter on its lint job, and step 10 below watches that
+      # tags with no ref filter on its lint job, and the release job below watches that
       # run with `gh run watch --exit-status`.
       #
       # check:coverage is also excluded, permanently: #321 removed it from this
@@ -267,7 +263,7 @@ jobs:
 
       - name: 🐳 Docker E2E tests (full suite)
         if: steps.versions.outputs.update_needed == 'true'
-        timeout-minutes: 25   # #325: see above; keeps a hung E2E suite reportable
+        timeout-minutes: 60   # #325: see above; keeps a hung E2E suite reportable. #863: the same 60 as ci-cd.yml's docker-e2e step; the suite took 43 to 45 minutes in December 2026
         run: npm run test:e2e:docker:full
 
       # -----------------------------------------------------------------------
@@ -286,8 +282,8 @@ jobs:
       # assertion tests it directly.
       #
       # Deliberately NOT the full dual-transport suite. That is 30 to 35 minutes
-      # against a job whose step caps already sum to 70 of its 75, so it would
-      # need roughly 130 and would materially raise the chance of a job-level
+      # on top of a job whose step caps already sum to 80, and it would
+      # materially raise the chance of a job-level
       # CANCEL, the unattributable state #325 exists to prevent. The full run
       # remains the LOCAL main-promotion gate (scripts/deploy-and-test.sh writes
       # .release/dual-transport-report.json, which the release skill verifies).
@@ -336,7 +332,7 @@ jobs:
           # No tool_count output since #301: this lane no longer writes a Release
           # body. ci-cd.yml derives the count itself. The value is still logged
           # below because it is a useful signal in this job's log.
-          git add -A
+          git add -u
           git commit -m "chore(release): bump version to ${NEW}"
           echo "✅ Version bumped to ${NEW} (lockfile resynced; ${TOOL_COUNT} tools)"
 
@@ -360,198 +356,38 @@ jobs:
         run: npm run build && npm run tool-count && npm run test:unit-js
 
       # -----------------------------------------------------------------------
-      # 9. Merge working branch → main, tag, push, clean up branch
+      # 9. Hand the two commits to the release job (#863)
+      #     A bundle carries git objects and one ref, so the release job can inspect
+      #     every commit before anything reaches a trusted ref.
       # -----------------------------------------------------------------------
-      - name: 🚀 Merge to main and push tag
+      - name: 📦 Bundle the update
         if: steps.versions.outputs.update_needed == 'true'
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
-          LATEST: ${{ steps.versions.outputs.latest }}
-        run: |
-          # Checkout is authenticated with the App token (#261 fix 2), so these
-          # pushes are made by the App bot and trigger downstream workflows
-          # (GITHUB_TOKEN pushes would not). Guarded by
-          # tests/unit/workflow_release_guards.test.js invariants (a) and (b).
+        run: git bundle create "${RUNNER_TEMP}/update.bundle" "origin/main..${BRANCH}"
 
-          # Push the branch first so the tag is reachable from origin
-          git push origin "${BRANCH}"
-
-          # Fast-forward main to the tip of our working branch
-          git checkout main
-          git merge --ff-only "${BRANCH}"
-
-          # #324: version-regression assertion, immediately before the tag push.
-          #
-          # Mostly redundant: version-bump.js already exits 1 when local VERSION is
-          # behind the latest origin tag, and the concurrency group covers a raced
-          # train. The ONE residual case is a human /release landing during this
-          # job's up-to-40-minute Docker E2E window, which the group cannot cover
-          # because it is a different workflow.
-          #
-          # The refetch is load bearing: the checkout's fetch-depth 0 tag list is
-          # up to 40 minutes stale by now, so without it this compares against a
-          # stale list and is VACUOUS.
-          if ! git fetch --tags --force origin; then
-            echo "::error::could not refetch tags; refusing to tag against a stale list"
-            exit 1
-          fi
-          HIGHEST_TAG=$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
-          if [ -z "${HIGHEST_TAG}" ]; then
-            echo "::error::no published version tag found; refusing to tag (fails closed, unlike version-bump.js's soft warn)"
-            exit 1
-          fi
-          if [ "$(printf '%s\n%s\n' "${HIGHEST_TAG}" "${NEW_VERSION}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" != "${NEW_VERSION}" ] \
-             || [ "${HIGHEST_TAG}" = "${NEW_VERSION}" ]; then
-            echo "::error::version regression: about to tag v${NEW_VERSION} but v${HIGHEST_TAG} already exists. A release landed during this run."
-            exit 1
-          fi
-
-          # Tag the release commit
-          git tag -a "v${NEW_VERSION}" \
-            -m "Release v${NEW_VERSION}: @actual-app/api ${LATEST}"
-
-          git push origin main
-          git push origin "v${NEW_VERSION}"
-
-          # Remove the temporary working branch
-          git push origin --delete "${BRANCH}"
-          echo "✅ Merged, tagged v${NEW_VERSION}, branch deleted"
-
-      # -----------------------------------------------------------------------
-      # 10. Verify the tag push actually triggered the publish pipeline (#261)
-      #     ci-cd.yml on the tag is what builds and publishes the Docker image,
-      #     and (since #301) the GitHub Release too. If it never fires (the
-      #     v0.7.12 failure mode) or fails, this job must fail loudly rather than
-      #     report a successful automated release. The tag itself is already
-      #     pushed and immutable; on guard failure the remediation is manual
-      #     (rerun ci-cd or cut the next patch).
-      # -----------------------------------------------------------------------
-      - name: 🔎 Verify ci-cd pipeline triggered and succeeded
+      - name: 📤 Hand the bundle to the release job
         if: steps.versions.outputs.update_needed == 'true'
-        timeout-minutes: 30
-        env:
-          # github.token (not the App token): the guard only READS run status,
-          # needs the actions:read permission granted above, and cannot expire
-          # mid-watch the way the 1-hour App installation token could.
-          GH_TOKEN: ${{ github.token }}
-          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
-        run: |
-          # Discovery waits on runner-queue latency, not execution: be generous
-          # (40 polls x 15s = 10 minutes). `|| true` keeps a transient gh/API
-          # error from aborting the loop under errexit; it retries instead.
-          echo "Waiting for the CI/CD Pipeline run on tag v${NEW_VERSION} (poll 15s, timeout 10m)..."
-          for _ in $(seq 1 40); do
-            RUN_ID=$(gh run list --workflow ci-cd.yml --branch "v${NEW_VERSION}" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)
-            if [ -n "$RUN_ID" ]; then break; fi
-            sleep 15
-          done
-          if [ -z "$RUN_ID" ]; then
-            echo "::error::ci-cd.yml never triggered on tag v${NEW_VERSION}. The push likely authenticated as GITHUB_TOKEN instead of the App (see #261); nothing was published for this tag, including the GitHub Release that ci-cd.yml owns (#301)."
-            exit 1
-          fi
-          echo "Found ci-cd run ${RUN_ID}; watching it to completion..."
-          gh run watch "$RUN_ID" --exit-status --interval 30
-          echo "✅ Publish pipeline succeeded; ci-cd.yml has published the GitHub Release for this tag."
+        uses: actions/upload-artifact@v7
+        with:
+          name: actual-api-update
+          path: ${{ runner.temp }}/update.bundle
+          if-no-files-found: error
+          retention-days: 7
 
       # -----------------------------------------------------------------------
-      # 11. (Removed by #301.) This lane no longer creates the GitHub Release.
-      #
-      # Both this workflow and ci-cd.yml used to call softprops/action-gh-release
-      # on the same tag. The action upserts by tag, so there was only ever one
-      # Release, but which BODY survived depended on which workflow wrote last:
-      # this lane won only because the watch step above made it finish second.
-      # That is ordering-dependent, not designed.
-      #
-      # ci-cd.yml's release job is now the single owner. It is the stronger place
-      # for it: that job is tag-gated AND `needs:` every verification job
-      # (docker-publish, npm-publish, security-scan, deployment-test), so it
-      # structurally cannot publish a Release for a tag whose pipeline is not
-      # green. The watch step above is retained as this lane's own verification:
-      # `--exit-status` fails this job loudly if the publish pipeline fails.
-      #
-      # The two facts that used to justify this lane's richer body (the
-      # @actual-app/api version and the canonical tool count) are now derived
-      # from the tagged tree by ci-cd.yml's "Collect release facts" step, so
-      # EVERY release carries them, not just automated dependency ones.
-      #
-      # Guarded by invariant (e) in tests/unit/workflow_release_guards.test.js:
-      # exactly one workflow may call the release action, and it must be ci-cd.yml.
+      # 10. Summary of a night with nothing to release
       # -----------------------------------------------------------------------
-
-      # -----------------------------------------------------------------------
-      # 12. Keep develop in sync with the auto-released main (#145)
-      #     Runs AFTER the guard and Release so a sync problem can never block
-      #     the publish verification or the Release itself (#261 fix 3). The
-      #     old brace-group-or-fallback construct here suppressed errexit, so a
-      #     failed ff-merge logged a false success and skipped the sync PR.
-      # -----------------------------------------------------------------------
-      - name: 🔄 Sync develop with released main
-        if: steps.versions.outputs.update_needed == 'true'
-        env:
-          # The persisted App credential from the Checkout step (http.extraheader,
-          # persist-credentials: true) authenticates EVERY `git push` in this job,
-          # develop included; GH_TOKEN / APP_TOKEN are read only by the `gh` CLI,
-          # never by `git push`. github.token here authenticates the read-only
-          # `gh pr list`. The App token is provided separately so it can be
-          # command-scoped to `gh pr create` below (#299): a PR opened by
-          # github.token gets no CI runs. Scoping to the create keeps the
-          # read-only gh call least-privilege; it could equally be step-level, but
-          # scoping is the minimal change.
-          GH_TOKEN: ${{ github.token }}
-          APP_TOKEN: ${{ steps.token.outputs.token }}
-          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
-        run: |
-          git fetch origin develop:develop
-          git checkout develop
-          if git merge --ff-only main && git push origin develop; then
-            echo "✅ Develop fast-forwarded to v${NEW_VERSION}"
-          else
-            # Assigned on its own line so a transient gh failure hits errexit
-            # loudly instead of being swallowed inside a test condition, which
-            # would falsely report an existing sync PR (#261 fix 3).
-            OPEN_SYNC_PRS=$(gh pr list --base develop --head main --state open --json number --jq 'length')
-            if [ "$OPEN_SYNC_PRS" != "0" ]; then
-              echo "⚠ Develop has diverged; a main to develop sync PR is already open, nothing to do"
-            # #299: command-scope the App token to THIS create only. A PR opened
-            # with github.token gets no CI runs (the trap that shipped v0.7.12,
-            # #261, one layer down); the App token makes the sync PR trigger CI.
-            elif GH_TOKEN="$APP_TOKEN" gh pr create --base develop --head main \
-              --title "chore: sync develop with auto-release main (v${NEW_VERSION})" \
-              --body "Automated PR from dependency-update.yml. Develop has diverged from main; merge could not be fast-forward. Resolve any conflicts and merge to keep develop in sync."; then
-              echo "⚠ Develop has diverged; opened a sync PR"
-            else
-              echo "::error::develop sync failed AND no sync PR exists or could be created; manual merge from main to develop is required (#261 fix 3)"
-              exit 1
-            fi
-          fi
-
-      # -----------------------------------------------------------------------
-      # 13. Summary
-      # -----------------------------------------------------------------------
-      - name: ✅ Summary (released)
-        if: steps.versions.outputs.update_needed == 'true'
-        run: |
-          echo "### 🎉 Release Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| | |" >> $GITHUB_STEP_SUMMARY
-          echo "|---|---|" >> $GITHUB_STEP_SUMMARY
-          echo "| @actual-app/api | \`${{ steps.versions.outputs.current }}\` → \`${{ steps.versions.outputs.latest }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Version | \`${{ steps.bump.outputs.new_version }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| Release | [v${{ steps.bump.outputs.new_version }}](https://github.com/${{ github.repository }}/releases/tag/v${{ steps.bump.outputs.new_version }}) |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Lint · Unit tests · Docker E2E: all green before merge" >> $GITHUB_STEP_SUMMARY
-
       - name: ⏭️ Summary (no update)
         # #324: gated on the SPECIFIC reason, not on the boolean complement. This
         # text says "Current version X is the latest: nothing to do", which is
         # actively false for a denied, not-forward or soaking refusal, on the one
         # surface a human reads.
         if: steps.versions.outputs.refusal_reason == 'up_to_date'
+        env:
+          CURRENT: ${{ steps.versions.outputs.current }}
         run: |
           echo "### ✅ Already Up to Date" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Current version \`${{ steps.versions.outputs.current }}\` is the latest: nothing to do." >> $GITHUB_STEP_SUMMARY
+          echo "Current version \`${CURRENT}\` is the latest: nothing to do." >> $GITHUB_STEP_SUMMARY
 
       - name: 🚦 Summary (refused by a pre-flight control)
         # #324: the sibling the no-update summary needs. A refusal is not "nothing
@@ -581,7 +417,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # -----------------------------------------------------------------------
-      # 14. Record the train outcome (#325)
+      # 11. Record the train outcome (#325)
       # -----------------------------------------------------------------------
       # `if: success()` is load bearing. If ANY earlier step failed this step is
       # skipped, the job output stays empty, and the reporter classifies unset as
@@ -592,6 +428,7 @@ jobs:
         if: success()
         env:
           REFUSAL: ${{ steps.versions.outputs.refusal_reason }}
+          UPDATE_NEEDED: ${{ steps.versions.outputs.update_needed }}
         run: |
           # #324: map the closed refusal enum onto TRAIN_OUTCOME.
           #
@@ -600,8 +437,11 @@ jobs:
           # denylist that has silently stopped matching indistinguishable from a
           # healthy night. Writing nothing lets the reporter's fail-toward-
           # notifying default apply.
-          if [ "${{ steps.versions.outputs.update_needed }}" = "true" ]; then
-            echo "value=success" >> "$GITHUB_OUTPUT"
+          if [ "$UPDATE_NEEDED" = "true" ]; then
+            # #863: `success` means released, which only the release job can say. If
+            # it fails, is cancelled or never starts, the outcome stays unset and the
+            # reporter files an issue.
+            echo "update handed to the release job: it records the outcome"
           else
             case "$REFUSAL" in
               up_to_date)  echo "value=noop_up_to_date"  >> "$GITHUB_OUTPUT" ;;
@@ -613,14 +453,274 @@ jobs:
           fi
 
   # ---------------------------------------------------------------------------
+  # #863: the only job here with a credential, and it runs no third-party package
+  # code: no npm, npx, node or setup-node, and no cache. Everything it executes is
+  # git, gh, bash and the verifier, all from main or the runner image. Values from the
+  # build job are attacker-controlled in the threat model, so they reach the shell
+  # through env: only.
+  # Pinned by tests/unit/workflow_secret_environment.test.js.
+  # ---------------------------------------------------------------------------
+  release-update:
+    name: Release the update
+    needs: update-and-test
+    if: needs.update-and-test.outputs.update_needed == 'true'
+    runs-on: ubuntu-latest
+    # #694: APP_PRIVATE_KEY and OIDC publishing belong to environment `release`,
+    # whose deployment policy allows only main and v* tags. Pinned by
+    # tests/unit/workflow_secret_environment.test.js.
+    environment: release
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read      # the publish guard reads ci-cd run status via gh (#261 fix 5)
+    # One capped step, the ci-cd watch (80). See the arithmetic note on
+    # update-and-test; invariant (p10) covers both jobs.
+    timeout-minutes: 95
+    outputs:
+      train_outcome: ${{ steps.outcome.outputs.value }}
+
+    steps:
+      # #863: minted here, after every npm command has finished on another runner.
+      # Two permissions, not the App's full grant.
+      - name: Generate GitHub App token
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The App token (not GITHUB_TOKEN) authenticates the checkout, so every
+      # later push is made by the App bot and triggers downstream workflows.
+      # GITHUB_TOKEN pushes never fire ci-cd.yml, which is how v0.7.12 shipped
+      # with no Docker image (#261 fix 2).
+      - name: Checkout main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0          # full history needed for merge + tagging
+          token: ${{ steps.token.outputs.token }}
+          # Explicit, not default-reliant (#262): the persisted App credential is
+          # what authenticates the pushes to main and the tag; an upstream major
+          # flipping the default would otherwise break the release lane silently.
+          persist-credentials: true
+
+      # #863: outside the checkout. The build job controls what is in the artifact,
+      # and inside the workspace a file in it could replace the verifier.
+      - name: 📥 Download the bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: actual-api-update
+          path: ${{ runner.temp }}/handoff
+
+      - name: 🛡️ Verify the bundle
+        id: verify
+        env:
+          LATEST: ${{ needs.update-and-test.outputs.latest_version }}
+        run: bash scripts/verify-release-handoff.sh "${RUNNER_TEMP}/handoff/update.bundle" "${LATEST}"
+
+      # -----------------------------------------------------------------------
+      # Fast-forward main to the verified commit, tag, push
+      # -----------------------------------------------------------------------
+      - name: 🚀 Merge to main and push tag
+        id: push
+        env:
+          SHA: ${{ steps.verify.outputs.sha }}
+          NEW_VERSION: ${{ steps.verify.outputs.new_version }}
+          LATEST: ${{ needs.update-and-test.outputs.latest_version }}
+        run: |
+          # Checkout is authenticated with the App token (#261 fix 2), so these
+          # pushes are made by the App bot and trigger downstream workflows
+          # (GITHUB_TOKEN pushes would not). Guarded by
+          # tests/unit/workflow_release_guards.test.js invariants (a) and (b).
+
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # By SHA, never by a name that came out of the bundle (#863): a tag or
+          # branch in it could shadow the ref that was verified.
+          git merge --ff-only "${SHA}"
+
+          # #324: version-regression assertion, immediately before the tag push.
+          #
+          # Mostly redundant: version-bump.js already exits 1 when local VERSION is
+          # behind the latest origin tag, and the concurrency group covers a raced
+          # train. The residual case is a human /release landing while this train
+          # runs, which the group cannot cover because it is a different workflow.
+          #
+          # The refetch is load bearing: it reads the tags as they are now, not as
+          # they were at checkout.
+          if ! git fetch --tags --force origin; then
+            echo "::error::could not refetch tags; refusing to tag against a stale list"
+            exit 1
+          fi
+          HIGHEST_TAG=$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+          if [ -z "${HIGHEST_TAG}" ]; then
+            echo "::error::no published version tag found; refusing to tag (fails closed, unlike version-bump.js's soft warn)"
+            exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "${HIGHEST_TAG}" "${NEW_VERSION}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" != "${NEW_VERSION}" ] \
+             || [ "${HIGHEST_TAG}" = "${NEW_VERSION}" ]; then
+            echo "::error::version regression: about to tag v${NEW_VERSION} but v${HIGHEST_TAG} already exists. A release landed during this run."
+            exit 1
+          fi
+
+          # Tag the release commit
+          git tag -a "v${NEW_VERSION}" \
+            -m "Release v${NEW_VERSION}: @actual-app/api ${LATEST}"
+
+          git push origin main
+          git push origin "v${NEW_VERSION}"
+          echo "✅ Merged and tagged v${NEW_VERSION}"
+
+      # -----------------------------------------------------------------------
+      # Keep develop in sync with the auto-released main (#145)
+      #     Runs BEFORE the watch since #863: the App token lives one hour and the
+      #     watch can use all of it. A sync problem still cannot hide the publish
+      #     verification (#261 fix 3), because the watch runs even when this step
+      #     fails. The old brace-group-or-fallback construct here suppressed
+      #     errexit, so a failed ff-merge logged a false success and skipped the
+      #     sync PR.
+      # -----------------------------------------------------------------------
+      - name: 🔄 Sync develop with released main
+        env:
+          # The persisted App credential from the Checkout step (http.extraheader,
+          # persist-credentials: true) authenticates EVERY `git push` in this job,
+          # develop included; GH_TOKEN / APP_TOKEN are read only by the `gh` CLI,
+          # never by `git push`. github.token here authenticates the read-only
+          # `gh pr list`. The App token is provided separately so it can be
+          # command-scoped to `gh pr create` below (#299): a PR opened by
+          # github.token gets no CI runs. Scoping to the create keeps the
+          # read-only gh call least-privilege; it could equally be step-level, but
+          # scoping is the minimal change.
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.token.outputs.token }}
+          NEW_VERSION: ${{ steps.verify.outputs.new_version }}
+        run: |
+          git fetch origin develop:develop
+          git checkout develop
+          if git merge --ff-only main && git push origin develop; then
+            echo "✅ Develop fast-forwarded to v${NEW_VERSION}"
+          else
+            # Assigned on its own line so a transient gh failure hits errexit
+            # loudly instead of being swallowed inside a test condition, which
+            # would falsely report an existing sync PR (#261 fix 3).
+            OPEN_SYNC_PRS=$(gh pr list --base develop --head main --state open --json number --jq 'length')
+            if [ "$OPEN_SYNC_PRS" != "0" ]; then
+              echo "⚠ Develop has diverged; a main to develop sync PR is already open, nothing to do"
+            # #299: command-scope the App token to THIS create only. A PR opened
+            # with github.token gets no CI runs (the trap that shipped v0.7.12,
+            # #261, one layer down); the App token makes the sync PR trigger CI.
+            elif GH_TOKEN="$APP_TOKEN" gh pr create --base develop --head main \
+              --title "chore: sync develop with auto-release main (v${NEW_VERSION})" \
+              --body "Automated PR from dependency-update.yml. Develop has diverged from main; merge could not be fast-forward. Resolve any conflicts and merge to keep develop in sync."; then
+              echo "⚠ Develop has diverged; opened a sync PR"
+            else
+              echo "::error::develop sync failed AND no sync PR exists or could be created; manual merge from main to develop is required (#261 fix 3)"
+              exit 1
+            fi
+          fi
+
+      # -----------------------------------------------------------------------
+      # Verify the tag push actually triggered the publish pipeline (#261)
+      #     ci-cd.yml on the tag is what builds and publishes the Docker image,
+      #     and (since #301) the GitHub Release too. If it never fires (the
+      #     v0.7.12 failure mode) or fails, this job must fail loudly rather than
+      #     report a successful automated release. The tag itself is already
+      #     pushed and immutable; on guard failure the remediation is manual
+      #     (rerun ci-cd or cut the next patch).
+      # -----------------------------------------------------------------------
+      - name: 🔎 Verify ci-cd pipeline triggered and succeeded
+        # #863: also after a failed develop sync, as long as the tag was pushed.
+        if: ${{ !cancelled() && steps.push.outcome == 'success' }}
+        # #863: was 30 while a tag run takes 44 to 50 minutes (measured in December
+        # 2026). 80 is that plus a margin, not the sum of ci-cd.yml's job caps.
+        timeout-minutes: 80
+        env:
+          # github.token (not the App token): the guard only READS run status,
+          # needs the actions:read permission granted above, and cannot expire
+          # mid-watch the way the 1-hour App installation token could.
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.verify.outputs.new_version }}
+        run: |
+          # Discovery waits on runner-queue latency, not execution: be generous
+          # (40 polls x 15s = 10 minutes). `|| true` keeps a transient gh/API
+          # error from aborting the loop under errexit; it retries instead.
+          echo "Waiting for the CI/CD Pipeline run on tag v${NEW_VERSION} (poll 15s, timeout 10m)..."
+          for _ in $(seq 1 40); do
+            RUN_ID=$(gh run list --workflow ci-cd.yml --branch "v${NEW_VERSION}" --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty' || true)
+            if [ -n "$RUN_ID" ]; then break; fi
+            sleep 15
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::ci-cd.yml never triggered on tag v${NEW_VERSION}. The push likely authenticated as GITHUB_TOKEN instead of the App (see #261); nothing was published for this tag, including the GitHub Release that ci-cd.yml owns (#301)."
+            exit 1
+          fi
+          echo "Found ci-cd run ${RUN_ID}; watching it to completion..."
+          gh run watch "$RUN_ID" --exit-status --interval 30
+          echo "✅ Publish pipeline succeeded; ci-cd.yml has published the GitHub Release for this tag."
+
+      # -----------------------------------------------------------------------
+      # (Removed by #301.) This lane no longer creates the GitHub Release.
+      #
+      # Both this workflow and ci-cd.yml used to call softprops/action-gh-release
+      # on the same tag. The action upserts by tag, so there was only ever one
+      # Release, but which BODY survived depended on which workflow wrote last:
+      # this lane won only because the watch step above made it finish second.
+      # That is ordering-dependent, not designed.
+      #
+      # ci-cd.yml's release job is now the single owner. It is the stronger place
+      # for it: that job is tag-gated AND `needs:` every verification job
+      # (docker-publish, npm-publish, security-scan, deployment-test), so it
+      # structurally cannot publish a Release for a tag whose pipeline is not
+      # green. The watch step above is retained as this lane's own verification:
+      # `--exit-status` fails this job loudly if the publish pipeline fails.
+      #
+      # The two facts that used to justify this lane's richer body (the
+      # @actual-app/api version and the canonical tool count) are now derived
+      # from the tagged tree by ci-cd.yml's "Collect release facts" step, so
+      # EVERY release carries them, not just automated dependency ones.
+      #
+      # Guarded by invariant (e) in tests/unit/workflow_release_guards.test.js:
+      # exactly one workflow may call the release action, and it must be ci-cd.yml.
+      # -----------------------------------------------------------------------
+
+      # -----------------------------------------------------------------------
+      # Summary and outcome. Both are skipped if any step above failed, so an unset
+      # outcome reaches the reporter as a failure (#325).
+      # -----------------------------------------------------------------------
+      - name: ✅ Summary (released)
+        env:
+          CURRENT: ${{ needs.update-and-test.outputs.current_version }}
+          LATEST: ${{ needs.update-and-test.outputs.latest_version }}
+          NEW_VERSION: ${{ steps.verify.outputs.new_version }}
+        run: |
+          {
+            echo "### 🎉 Release Complete"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| @actual-app/api | \`${CURRENT}\` → \`${LATEST}\` |"
+            echo "| Version | \`${NEW_VERSION}\` |"
+            echo "| Release | [v${NEW_VERSION}](https://github.com/${GITHUB_REPOSITORY}/releases/tag/v${NEW_VERSION}) |"
+            echo ""
+            echo "✅ Lint · Unit tests · Docker E2E: all green before merge"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 🏷️ Record release outcome
+        id: outcome
+        if: success()
+        run: echo "value=success" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
   # #325: failure notification. Ticket zero for unattended publishing.
   #
-  # A SEPARATE job, deliberately. The main job holds `contents: write` plus the
-  # App installation token and runs `npm install @actual-app/api@^$LATEST`, which
-  # executes registry-controlled postinstall code. Granting `issues: write` there
-  # would put a tracker-write token in the same process as that code. Splitting it
-  # also means this job never checks out with the App token, so the credential
-  # actions/checkout persists into .git/config is never on this runner at all.
+  # A SEPARATE job, deliberately. update-and-test runs registry-controlled install
+  # code, so `issues: write` there would put a tracker-write token next to it.
+  # release-update holds the App token and may run no node code (#863), while the
+  # reporter is a node script. This job runs that script from the triggering commit,
+  # installs nothing, and never sees the App credential.
   #
   # No `concurrency:` group here on purpose: `cancel-in-progress: false` still
   # evicts a QUEUED run when a newer one arrives, so a success/failure/success
@@ -629,7 +729,7 @@ jobs:
   # ---------------------------------------------------------------------------
   report-train-failure:
     name: Report train failure
-    needs: update-test-release
+    needs: [update-and-test, release-update]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -651,13 +751,15 @@ jobs:
       - name: 📣 Report
         env:
           GH_TOKEN: ${{ github.token }}
-          TRAIN_OUTCOME: ${{ needs.update-test-release.outputs.train_outcome }}
-          TRAIN_VERSION: ${{ needs.update-test-release.outputs.latest_version }}
-          # Authoritative conclusion of the ONE job being reported on. Derived
+          TRAIN_OUTCOME: ${{ needs.release-update.outputs.train_outcome || needs.update-and-test.outputs.train_outcome }}
+          TRAIN_VERSION: ${{ needs.update-and-test.outputs.latest_version }}
+          TRAIN_UPDATE_NEEDED: ${{ needs.update-and-test.outputs.update_needed }}
+          # Authoritative conclusions of the two jobs being reported on. Derived
           # from `needs`, never by scanning the run: a cancelled SIBLING job
           # would otherwise be attributed to the train.
-          TRAIN_JOB_RESULT: ${{ needs.update-test-release.result }}
-          # Allowlist for step corroboration. Must equal the `name:` of the
-          # update-test-release job; pinned by workflow_release_guards (m8).
-          TRAIN_JOB_NAME: Update • Lint • Test • Release
+          TRAIN_BUILD_RESULT: ${{ needs.update-and-test.result }}
+          TRAIN_RELEASE_RESULT: ${{ needs.release-update.result }}
+          # Allowlist for step corroboration, separated by `|`. Must equal the
+          # `name:` of both jobs; pinned by workflow_release_guards (m8).
+          TRAIN_JOB_NAMES: Update • Lint • Test | Release the update
         run: node scripts/report-train-failure.mjs
