@@ -547,7 +547,9 @@ settings, so this section is the versioned record of their intended shape):
    exactly two bypass principals: the repository admin role (the maintainer's `/release`
    fast-forward) and the `actual-mcp-dependency-updater` GitHub App, App ID 2603676 (the
    auto-release lane in `dependency-update.yml`, which pushes main and release tags with an
-   App-token-authenticated checkout since #261).
+   App-token-authenticated checkout since #261). The App bypasses three of the five rulesets
+   described here (2, 3 and 4), which is why its token is kept away from npm code (see
+   "The updater is split by trust" below).
 
 Rationale and the full options analysis live in issue #267. Client-side guards (the
 release-gate hook and the version-bump freshness abort) remain as defense in depth, but the
@@ -565,7 +567,7 @@ so a workflow edited and pushed on any other branch is refused before the job st
 
 | Environment | Deployment policy | Secret | Jobs |
 |-------------|-------------------|--------|------|
-| `release` | branch `main`, tag `v*` | `APP_PRIVATE_KEY` (the updater App key) | `update-test-release`, `npm-publish`, `mcp-registry-publish` |
+| `release` | branch `main`, tag `v*` | `APP_PRIVATE_KEY` (the updater App key) | `release-update`, `npm-publish`, `mcp-registry-publish` |
 | `docker` | branches `main` and `develop`, tag `v*` | `DOCKERHUB_TOKEN` | `docker-build`, `docker-publish`, `docker-hub-description` |
 
 **Status: closed on 2026-12-03.** Both secrets live only in their environments; the
@@ -610,10 +612,40 @@ environment recreates it with no policy. To roll back after the secrets moved, r
 then the code: re-add both repository secrets, clear the npm Trusted Publisher environment on
 npmjs.com, and only then revert the `environment:` lines. Known residuals:
 `GITHUB_TOKEN` write scopes (`packages: write` for GHCR, `contents: write`, `actions: write`)
-are requested by the workflow itself and no environment can withhold them (#864); the updater
-App token is present while `npm install` runs third-party lifecycle scripts (#863); and `mcp-publisher login
-github-oidc` has no environment binding on the registry side, so its protection is the
-`release` policy alone.
+are requested by the workflow itself and no environment can withhold them (#864); and
+`mcp-publisher login github-oidc` has no environment binding on the registry side, so its
+protection is the `release` policy alone.
+
+### The updater is split by trust (#863)
+
+`dependency-update.yml` installs a new `@actual-app/api` and publishes it without a person, so
+the code it installs must not reach the credential it publishes with. It runs as two jobs on two
+runners (decision record: [ADR 0006](../architecture/0006-updater-split-by-trust.md)):
+
+| Job | Runs | Holds |
+|-----|------|-------|
+| `update-and-test` | `npm install`, build, unit tests, Docker E2E | a read-only `GITHUB_TOKEN`, no secret, no environment |
+| `release-update` | git, `gh`, `jq` and one shell script; no npm, no node, no cache | the updater App token, narrowed to `contents` and `pull-requests` |
+
+The first job hands its two commits over as a git bundle. Before any of it reaches a ref,
+`scripts/verify-release-handoff.sh` (from the trusted `main` checkout) refuses a bundle that does
+not fast-forward `main`, changes a file outside a short list, changes the README or a doc beyond the
+version and tool count markers and the API range, changes `package.json` beyond the version, the tool
+count in the description and the API range, holds a lockfile entry that is not a plain npm registry
+package with a hash and plain version ranges, skips a version, does any of this in one commit and
+undoes it in the next, or carries another commit message.
+
+What this does not close:
+
+- A compromised package can still fake green tests in the first job, and the new API version is
+  published in any case, as before. The CI/CD run on the tag is the second check.
+- A compromised first job can point any `package-lock.json` entry at any tarball that exists on the
+  npm registry, under another package's name too. On the tag, `npm-publish` installs from that lockfile with
+  `id-token: write`.
+- A compromised first job can report that there is nothing to update, which hides an update. It
+  cannot report a release: only the second job's own success counts.
+- Any run on `main` can write the caches that the tag run restores (the Docker layer cache and the
+  npm cache), so the tag run is not a fully independent check.
 
 ### Third-party GitHub Apps with write access (#693)
 
