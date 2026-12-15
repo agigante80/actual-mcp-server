@@ -121,8 +121,8 @@ function check(label, fn) {
 }
 function refused(s, message, version) {
   const r = verify(s, version);
-  const want = `::error::${message} (#863)`;
-  if (r.code !== 1 || r.out !== want) throw new Error(`exit ${r.code}, got ${JSON.stringify(r.out)} ${r.err}, want ${JSON.stringify(want)}`);
+  const want = [message].flat().map((m) => `::error::${m} (#863)`);
+  if (r.code !== 1 || !want.includes(r.out)) throw new Error(`exit ${r.code}, got ${JSON.stringify(r.out)} ${r.err}, want ${JSON.stringify(want)}`);
   // A refusal must hand the next step nothing to push.
   if (r.output !== '') throw new Error(`a refusal wrote step outputs: ${r.output}`);
 }
@@ -222,7 +222,12 @@ tampered('a third commit below the two expected ones is refused', 'unexpected co
   git(d, 'commit', '-q', '--allow-empty', '-m', `chore(deps): upgrade @actual-app/api to ${API}`);
   git(d, 'cherry-pick', bump);
 });
-tampered('text hidden after a NUL in a commit message is refused', 'unexpected commit message or count; refusing to push', (d) => {
+// Newer git (seen on 2.52 and 2.56) applies fetch.fsckObjects to a bundle and refuses the NUL at
+// the fetch. Older git (2.43) does not, and there the byte comparison of the message refuses it.
+tampered('text hidden after a NUL in a commit message is refused', [
+  'unexpected commit message or count; refusing to push',
+  `bundle does not hold deps/actual-api-${API}; refusing to push`,
+], (d) => {
   const raw = spawnSync('git', ['cat-file', 'commit', 'HEAD'], { cwd: d, env: gitEnv }).stdout;
   const r = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--literally', '--stdin'], {
     cwd: d, env: gitEnv, encoding: 'utf8', input: Buffer.concat([raw.subarray(0, raw.length - 1), Buffer.from('\0[skip ci]\n')]),

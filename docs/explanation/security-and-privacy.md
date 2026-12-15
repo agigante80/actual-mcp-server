@@ -642,6 +642,9 @@ What this does not close:
 - A compromised first job can point any `package-lock.json` entry at any tarball that exists on the
   npm registry, under another package's name too. On the tag, `npm-publish` installs from that lockfile with
   `id-token: write`.
+- The second job does not repeat the version rules of the first one (newer than `main`, not on the
+  denylist, old enough). A compromised first job can therefore pick an older or denied API version,
+  which gives it less than the lockfile entry above.
 - A compromised first job can report that there is nothing to update, which hides an update. It
   cannot report a release: only the second job's own success counts.
 - Any run on `main` can write the caches that the tag run restores (the Docker layer cache and the

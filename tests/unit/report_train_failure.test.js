@@ -175,13 +175,14 @@ check('#863: TRAIN_JOB_NAMES splits on the separator into exact names', () => {
 
 check('#863: a failed release-job step corroborates, a sibling still does not', () => {
   const jobs = [
+    // First on purpose: the first failed step wins, so a missing filter would pick this one.
+    job('Notify Slack', [step('Post', 'failure')], 'failure'),
     job(BOTH[0], [step('Unit tests', 'success')], 'success'),
     job(BOTH[1], [step('Verify the bundle', 'failure')], 'failure'),
-    job('Notify Slack', [step('Post', 'failure')], 'failure'),
   ];
   const r = classifyOutcome({ jobs, jobConclusion: 'success', releaseConclusion: 'failure', updateNeeded: true, trainJobNames: BOTH });
   assert.strictEqual(r.reason, 'release_job_failure');
-  assert.strictEqual(r.failingStep.step, 'Verify the bundle');
+  assert.deepStrictEqual(r.failingStep, { job: BOTH[1], step: 'Verify the bundle' });
 });
 
 for (const result of ['failure', 'cancelled', 'skipped']) {
