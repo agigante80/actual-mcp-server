@@ -104,7 +104,7 @@ describe('non-success branches carry both fields as 0 with their messages unchan
   check(zero(r7) && /^search_by_amount failed: /.test(r7.error), `by_amount caught-error result (${r7.error})`);
 }
 
-describe('non-array result (by_amount, by_month; the category and payee branches are unreachable: their listing is flattened and filtered first)');
+describe('non-array result (by_amount, by_month, by_payee with accountId; by_category is unreachable: its listing is always coerced to an array)');
 {
   // The adapter's own listing is patched: it is what every tool reads, and a non-array is the
   // defensive branch these returns guard.
@@ -116,7 +116,37 @@ describe('non-array result (by_amount, by_month; the category and payee branches
     const r = await tool.call({ ...input });
     check(r.count === 0 && zero(r), `${label}: non-array listing gives zeros (${JSON.stringify(r).slice(0, 100)})`);
   }
+  const payee = await load('transactions_search_by_payee');
+  const r = await payee.call({ payeeName: 'Shop', accountId: ACC, ...range });
+  check(r.count === 0 && zero(r), `by_payee with accountId: non-array listing gives zeros (${JSON.stringify(r).slice(0, 100)})`);
   adapter.getTransactions = saved;
+}
+
+describe('NEGATIVE: one account that cannot be read fails the search, never a short total');
+{
+  const adapter = (await import('../../dist/src/lib/actual-adapter.js')).default;
+  const savedTx = adapter.getTransactions;
+  const savedAccounts = adapter.getAccounts;
+  const SECOND = 'aaaaaaaa-0000-4000-8000-000000000002';
+  adapter.getAccounts = async () => [
+    { id: ACC, name: 'Checking', offbudget: false, closed: false },
+    { id: SECOND, name: 'Savings', offbudget: false, closed: false },
+  ];
+  adapter.getTransactions = async (acc) => {
+    if (acc === SECOND) throw new Error('Actual API operation timed out');
+    return base();
+  };
+  for (const [label, file, input] of [
+    ['by_payee', 'transactions_search_by_payee', { payeeName: 'Shop' }],
+    ['by_category', 'transactions_search_by_category', { categoryName: 'Food' }],
+  ]) {
+    const tool = await load(file);
+    let error; let r;
+    try { r = await tool.call({ ...input, ...range }); } catch (e) { error = e; }
+    check(/Actual API operation timed out/.test(error?.message ?? ''), `${label}: the read error reaches the caller (got ${error ? error.message : JSON.stringify(r).slice(0, 120)})`);
+  }
+  adapter.getTransactions = savedTx;
+  adapter.getAccounts = savedAccounts;
 }
 
 describe('by_category counts split children');
