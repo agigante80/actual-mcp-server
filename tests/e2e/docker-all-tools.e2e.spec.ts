@@ -1961,6 +1961,39 @@ payee: payee.id,
     expect((await catOfTxn(mcp, bad.id)).category).toBe(category.id);
   });
 
+  // #888 (ADR 0008): no listing returns the bank's raw record; run_query returns it when named.
+  // A row created here was never bank synced, so its stored value is null: the key itself is what
+  // must be absent. tests/unit/raw_synced_data_listings.test.js covers rows that hold a value.
+  test('search_transactions - no mode returns raw_synced_data, run_query returns it by name (#888)', async ({ mcp, makeAccount, makeCategory, makePayee, makeTransaction }) => {
+    const account = await makeAccount();
+    const category = await makeCategory();
+    const payee = await makePayee();
+    const txn = await makeTransaction({ account, amount: -5000, date: today(), category: category.id, payee: payee.id });
+    const bare = await makeTransaction({ account, amount: -5001, date: today() });
+    const modes: [Record<string, unknown>, string][] = [
+      [{ by: 'account', account_id: account.id }, txn.id],
+      [{ by: 'filter', account_id: account.id }, txn.id],
+      [{ by: 'amount', account_id: account.id, absolute_amount: 5000 }, txn.id],
+      [{ by: 'category', category_name: category.name }, txn.id],
+      [{ by: 'month', month: currentMonth(), account_id: account.id }, txn.id],
+      [{ by: 'payee', payee_name: payee.name }, txn.id],
+      [{ by: 'uncategorized', account_id: account.id, include_transactions: true, limit: 1000 }, bare.id],
+    ];
+    for (const [args, id] of modes) {
+      const d = await mcp.call('search_transactions', args);
+      const rows = (Array.isArray(d) ? d : (d?.transactions ?? d?.result?.transactions ?? d?.result ?? [])) as any[];
+      const row = rows.find((t: any) => t?.id === id);
+      expect(row, `${args.by} returns the row`).toBeTruthy();
+      expect(row, `${args.by}`).not.toHaveProperty('raw_synced_data');
+    }
+    const named = await mcp.call('run_query', { query: `SELECT id, raw_synced_data FROM transactions WHERE id = '${txn.id}' LIMIT 5` });
+    const found = JSON.stringify(named);
+    expect(found).toContain(txn.id);
+    expect(found).toContain('"raw_synced_data":null');
+    const message = await refusal(() => mcp.call('run_query', { query: 'SELECT id, raw_synced_dat FROM transactions LIMIT 5' }));
+    expect(message).toContain('Field "raw_synced_dat" does not exist in table "transactions"');
+  });
+
   test('search_transactions amount - should search by amount', async ({ mcp, makeAccount, makeTransaction }) => {
     const account = await makeAccount();
     const txn = await makeTransaction({ account, amount: -5000 });
@@ -7128,6 +7161,15 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
   });
 
   // #755: the legacy searches carry hasMore and the entities search total and truncated.
+  test('actual_transactions_filter - a legacy listing omits raw_synced_data too (#888)', async ({ mcp, makeAccount, makeTransaction }) => {
+    const account = await makeAccount();
+    const txn = await makeTransaction({ account, amount: -888 });
+    const d = await mcp.call('actual_transactions_filter', { accountId: account.id });
+    const row = ((Array.isArray(d) ? d : (d?.result ?? [])) as any[]).find((t: any) => t?.id === txn.id);
+    expect(row?.amount).toBe(-888);
+    expect(row).not.toHaveProperty('raw_synced_data');
+  });
+
   test('legacy searches - hasMore marks a cut answer, and actual_entities_search reports total and truncated (#755)', async ({ mcp, makeAccount, makeCategory, makePayee, makeTransaction }) => {
     const account = await makeAccount();
     const category = await makeCategory();

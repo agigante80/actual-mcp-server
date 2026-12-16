@@ -22,7 +22,7 @@ Joins use dot notation: payee.name, category.name, account.name (NOT payee_name)
 An empty result may carry a "hint" naming a category.name, payee.name or account.name value that matches no entity, with the query that lists the exact names.
 
 Tables:
-- transactions: id, date, amount, notes, cleared, account, payee, category
+- transactions: id, date, amount, notes, cleared, account, payee, category, raw_synced_data
 - accounts: id, name, type, closed, offbudget
 - categories: id, name, group, is_income
 - payees: id, name

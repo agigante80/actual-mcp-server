@@ -196,6 +196,10 @@ A failed tool call now reaches the client as a tool result with `isError: true` 
 
 Upstream accepts a write that leaves a split's children not summing to the parent and marks the parent with a `SplitTransactionError`. Four writes did that and reported success: changing only the parent amount, changing a child amount, deleting a child, and the same amount edits through `update_batch`. They are now refused with a message naming the split. A caller that edited one side alone must send the parent with `subtransactions` that sum to its amount instead. Still allowed: an amount that keeps the sum equal (this also repairs a split already in error), deleting the only child of a split, deleting the parent, and any edit that does not change an amount. In a batch the refused item lands in `failed` and the others are written.
 
+## Transaction listings no longer return `raw_synced_data` (#888)
+
+`search_transactions` in every mode, and the legacy `actual_transactions_get`, `actual_transactions_filter`, `actual_transactions_uncategorized` and the four `actual_transactions_search_by_*` tools, used to return `raw_synced_data` on each row and on each split child: the bank's raw record, kept as text by Actual. They now leave the key out, also where it was `null`. Every other field is unchanged (ADR 0008). To read it, name the field in a query: `SELECT id, raw_synced_data FROM transactions WHERE id = '<transaction id>' LIMIT 1` with `run_query` (`actual_query_run` on the legacy surface), which used to refuse the field. `run_query` does not return the parent row of a split, so the value stored on a split's parent cannot be read that way.
+
 ## Related
 
 - [deployment.md](deployment.md): Docker and Compose profiles.

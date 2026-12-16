@@ -13,6 +13,7 @@ import { z } from 'zod';
 import type { ToolDefinition } from '../../types/tool.d.js';
 import adapter from '../lib/actual-adapter.js';
 import { CommonSchemas } from '../lib/schemas/common.js';
+import { withoutRawSyncedData } from '../lib/search-rows.js';
 
 const InputSchema = z.object({
   startDate: CommonSchemas.date.optional().describe('Start date in YYYY-MM-DD format (default: all-time)'),
@@ -128,7 +129,7 @@ const tool: ToolDefinition = {
       const limit = input.limit ?? 50;
       const offset = input.offset ?? 0;
       const page = uncategorized.slice(offset, offset + limit);
-      result.transactions = page;
+      result.transactions = withoutRawSyncedData(page);
       result.count = page.length;
       result.hasMore = offset + page.length < totalCount;
       result.offset = offset;

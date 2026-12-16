@@ -3,7 +3,7 @@ import type { ToolDefinition } from '../../types/tool.d.js';
 import adapter from '../lib/actual-adapter.js';
 import { CommonSchemas } from '../lib/schemas/common.js';
 import { isPreflightRefusal } from '../lib/errors.js';
-import { matchTotals } from '../lib/search-rows.js';
+import { matchTotals, withoutRawSyncedData } from '../lib/search-rows.js';
 import { expandSplitsForSearch } from '../lib/split-search.js';
 import { idSetByName } from '../lib/actual-adapter/filter-ids.js';
 
@@ -134,7 +134,7 @@ const tool: ToolDefinition = {
       // Enrich transactions with account names (listing already in hand, see above)
       const accountMap = new Map(accounts.map((acc: any) => [acc.id, acc.name]));
       
-      const enrichedTransactions = limited.map((t: any) => ({
+      const enrichedTransactions = withoutRawSyncedData(limited).map((t: any) => ({
         ...t,
         accountName: accountMap.get(t.account) || t.account,
       }));
