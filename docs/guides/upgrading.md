@@ -200,6 +200,11 @@ Upstream accepts a write that leaves a split's children not summing to the paren
 
 `search_transactions` in every mode, and the legacy `actual_transactions_get`, `actual_transactions_filter`, `actual_transactions_uncategorized` and the four `actual_transactions_search_by_*` tools, used to return `raw_synced_data` on each row and on each split child: the bank's raw record, kept as text by Actual. They now leave the key out, also where it was `null`. Every other field is unchanged (ADR 0008). To read it, name the field in a query: `SELECT id, raw_synced_data FROM transactions WHERE id = '<transaction id>' LIMIT 1` with `run_query` (`actual_query_run` on the legacy surface), which used to refuse the field. `run_query` does not return the parent row of a split, so the value stored on a split's parent cannot be read that way.
 
+If you limit the published tools, check which of these applies:
+
+- `MCP_TOOLSETS=chat` or `query`: the client has the query tool but no listing, so it could not read the raw record before. It can now, when a query names the field. There is no setting that hides this one field; to prevent it, do not publish the query tool.
+- `MCP_TOOLSETS=transactions`: the client has the listings but not the query tool, so it can no longer read the raw record. Add `query` to the list to get it back; that allows any read-only query, not only this field.
+
 ## Related
 
 - [deployment.md](deployment.md): Docker and Compose profiles.
