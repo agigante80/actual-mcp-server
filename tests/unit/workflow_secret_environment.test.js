@@ -155,6 +155,8 @@ export function checkTrustSplit(doc) {
 // itself: an env or .npmrc setting is not seen and is therefore refused. Not seen either: a call
 // inside a script file or an action. What still runs is the build
 // (docs/explanation/security-and-privacy.md names that residual).
+// Unlike PACKAGE_MANAGER this also sees a call by path, such as `/usr/bin/npm ci`.
+const ANY_PACKAGE_MANAGER = /(?<![\w@.-])(?:npm|npx|pnpm|yarn|corepack)(?![\w/.-])/;
 const PUBLISH_COMMANDS = [
   /^npm --version$/,
   /^npm ci --ignore-scripts$/,
@@ -172,7 +174,7 @@ export function checkPublishInstall(doc) {
     const refusedCommands = steps
       .flatMap((s) => script(s).split(/[\n;&|`()]+/))
       .map((c) => c.replace(/\s#.*$/, '').replace(/\s+/g, ' ').trim())
-      .filter((c) => PACKAGE_MANAGER.test(c) && !/^echo\s/.test(c) && !PUBLISH_COMMANDS.some((ok) => ok.test(c)));
+      .filter((c) => ANY_PACKAGE_MANAGER.test(c) && !/^echo\s/.test(c) && !PUBLISH_COMMANDS.some((ok) => ok.test(c)));
     for (const c of refusedCommands) {
       messages.push(`job ${id} can mint a publish credential and runs a command not listed in PUBLISH_COMMANDS: ${c}`);
     }
@@ -521,6 +523,7 @@ function publishNegative(label, mutate, expected) {
 for (const [run, named] of [
   ['npm ci', 'npm ci'],
   ['npm install', 'npm install'],
+  ['/usr/bin/npm ci', '/usr/bin/npm ci'],
   ['npm --silent ci', 'npm --silent ci'],
   ['npm ci --ignore-scripts=false', 'npm ci --ignore-scripts=false'],
   ['npm ci # --ignore-scripts', 'npm ci'],

@@ -38,7 +38,8 @@ No transaction listing returns `raw_synced_data`, at the top level or in `subtra
 ## Consequences
 
 - A client that read the field from a listing must use `run_query` instead; `docs/guides/upgrading.md` must say so and show the query.
-- The same caller can already read the field from the listings, so accepting the name in `run_query` exposes nothing new.
+- Where the server publishes both a listing and the query tool (the default), the caller could already read the field, so accepting the name exposes nothing new. Where it publishes the query tool without a listing (`MCP_TOOLSETS=chat` or `query`), the caller could not read the field before and now can, by naming it. Accepted: the query tool already reads every transaction of the same budget, and no answer carries the field unless a query names it.
+- Where the server publishes the listings without the query tool (`MCP_TOOLSETS=transactions`), the field can no longer be read. The operator has to publish the query tool too, which allows any read-only query.
 - Accepted limit: for a bank transaction that was split, the parent holds the raw record, and `run_query` returns the children and never the parent. No tool returns that record any more.
 - The adapter still returns whole rows to our own code; the listing tools drop the field. A new listing tool must do the same.
 - Less bank data reaches the client and the model provider by default.
