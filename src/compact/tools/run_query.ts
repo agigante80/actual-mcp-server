@@ -31,7 +31,7 @@ function describe(ctx: DescriptionContext): string {
     'Returns { result: { data: rows, dependencies } }; an empty result may carry a "hint" naming a category.name, payee.name or account.name value that matches no entity, with the query that lists the exact names. ' +
     'Tables: transactions (id, date, amount, notes, cleared, account, payee, category, raw_synced_data); accounts (id, name, closed, offbudget, sort_order, account_group_id); ' +
     'categories (id, name, group, is_income, hidden); payees (id, name, transfer_acct); category_groups (id, name, is_income, hidden; rows carry nested categories); also schedules, rules, notes, preferences, account_groups. ' +
-    'Select the fields you need: a bare table name returns only { id }. AS aliases are ignored.'
+    'Select the fields you need: a bare table name returns only { id }. AS aliases are ignored. Select raw_synced_data (the bank\'s raw record, large) only to troubleshoot bank sync.'
   );
 }
 

@@ -96,5 +96,17 @@ try { await (await load('query_run')).call({ query: 'SELECT id, raw_synced_dat F
 catch (e) { refused = e.message; }
 check(refused.includes('Field "raw_synced_dat" does not exist in table "transactions"'), `a misspelled field is refused by name (${refused.slice(0, 120)})`);
 
-log(`\n[#888] ${passed} passed, ${failed} failed`);
+log('\n[#895] both query descriptions say the field is large and only for troubleshooting');
+const HINT = "Select raw_synced_data (the bank's raw record, large) only to troubleshoot bank sync.";
+const manager = (await import('../../dist/src/actualToolsManager.js')).default;
+for (const toolsets of ['all', 'chat']) {
+  await manager.initialize({ toolsets, tools: '', readOnly: false, surface: 'all' });
+  const published = manager.getPublishedToolNames();
+  for (const name of ['actual_query_run', 'run_query']) {
+    const text = published.includes(name) ? manager.getTool(name).description : 'not published';
+    check(text.includes(HINT), `${name} carries the hint with toolsets=${toolsets}`);
+  }
+}
+
+log(`\n[#888, #895] ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

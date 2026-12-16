@@ -20,6 +20,7 @@ WHERE supports: =, !=, >, >=, <, <=; IN (v1, v2); LIKE / NOT LIKE (case and acce
 
 Joins use dot notation: payee.name, category.name, account.name (NOT payee_name). Amounts are in cents: $100.00 = 10000. Dates are quoted YYYY-MM-DD strings: date >= '2025-01-01'.
 An empty result may carry a "hint" naming a category.name, payee.name or account.name value that matches no entity, with the query that lists the exact names.
+Select raw_synced_data (the bank's raw record, large) only to troubleshoot bank sync.
 
 Tables:
 - transactions: id, date, amount, notes, cleared, account, payee, category, raw_synced_data
