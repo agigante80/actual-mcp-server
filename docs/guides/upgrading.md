@@ -202,7 +202,7 @@ Upstream accepts a write that leaves a split's children not summing to the paren
 
 If you limit the published tools, check which of these applies:
 
-- `MCP_TOOLSETS=chat` or `query`: the client has the query tool but no listing, so it could not read the raw record before. It can now, when a query names the field. There is no setting that hides this one field; to prevent it, do not publish the query tool.
+- `MCP_TOOLSETS=chat` or `query`: the client has the query tool but no listing, so it could not read the raw record before. It can now, when a query names the field. There is no setting that hides this one field; to prevent it, do not publish the query tool. The query tool's description tells the assistant to select the field only to troubleshoot bank sync (#895); that is a hint, not a block.
 - `MCP_TOOLSETS=transactions`: the client has the listings but not the query tool, so it can no longer read the raw record. Add `query` to the list to get it back; that allows any read-only query, not only this field.
 
 ## Related

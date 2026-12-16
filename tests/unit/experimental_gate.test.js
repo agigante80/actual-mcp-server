@@ -268,7 +268,9 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // legacy 128096 to 128417, compact 44871 to 44952, all 172966 to 173368.
 // #888 (the query tools name raw_synced_data as a transactions field) grows every surface on purpose:
 // legacy 128417 to 128434, compact 44952 to 44969, all 173368 to 173402.
-const DEFAULT_BYTES = { legacy: 128434, compact: 44969, all: 173402 };
+// #895 (the query tools say raw_synced_data is large and only for troubleshooting bank sync) grows
+// every surface on purpose: legacy 128434 to 128521, compact 44969 to 45055, all 173402 to 173575.
+const DEFAULT_BYTES = { legacy: 128521, compact: 45055, all: 173575 };
 const DEFAULT_COUNT = { legacy: 85, compact: 15, all: 100 };
 const LIST_ENTITIES_DEFAULT_BYTES = 3900;
 

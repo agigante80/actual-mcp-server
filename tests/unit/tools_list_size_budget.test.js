@@ -142,7 +142,8 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 //   bytes (128,096 before, 321 added: one clause on each legacy search description and the compact
 //   search_transactions lines). The per-tool ceiling is unchanged; the total ceiling is the measured total plus 8.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
-const TOTAL_CEILING = 128442;
+// #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
+const TOTAL_CEILING = 128529;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -175,7 +176,8 @@ const PER_TOOL_CEILING = 4090;
 // #887 (match totals, see TOTAL_CEILING): with the feature on, 89 tools, 137,130 bytes (136,809 before,
 // 321 added); the ceiling is that plus 8.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
-const EXPERIMENTAL_TOTAL_CEILING = 137155;
+// #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
+const EXPERIMENTAL_TOTAL_CEILING = 137242;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -205,7 +207,8 @@ const EXPERIMENTAL_TOTAL_CEILING = 137155;
 // #887 (match totals, see TOTAL_CEILING) measured the compact total at 46,543 bytes with the feature
 // published (46,462 before, 81 added, all in search_transactions); the ceiling is that plus 8.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
-const COMPACT_TOTAL_CEILING = 46568;
+// #895: +86 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
+const COMPACT_TOTAL_CEILING = 46654;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 
