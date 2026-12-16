@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ToolDefinition } from '../../types/tool.d.js';
 import adapter from '../lib/actual-adapter.js';
 import { CommonSchemas } from '../lib/schemas/common.js';
+import { withoutRawSyncedData } from '../lib/search-rows.js';
 
 const InputSchema = z.object({
   accountId: z.string().optional()
@@ -26,7 +27,7 @@ const tool: ToolDefinition = {
       await adapter.resolveFilterId('account', input.accountId, { verifyExists: true });
     }
     const result = await adapter.getTransactions(input.accountId, input.startDate, input.endDate);
-    return { result };
+    return { result: withoutRawSyncedData(result) };
   },
 };
 

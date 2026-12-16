@@ -4,6 +4,7 @@ import adapter from '../lib/actual-adapter.js';
 import { CommonSchemas } from '../lib/schemas/common.js';
 import { childNotesMatch, expandSplitsForSearch } from '../lib/split-search.js';
 import { refuseOffBudgetAccount } from '../lib/search-account-guard.js';
+import { withoutRawSyncedData } from '../lib/search-rows.js';
 
 const InputSchema = z.object({
   accountId: z.string().nullable().optional().describe('Filter by specific account ID'),
@@ -110,7 +111,7 @@ const tool: ToolDefinition = {
       filtered = filtered.filter((t: any) => t.reconciled === input.reconciled);
     }
     
-    return { result: filtered };
+    return { result: withoutRawSyncedData(filtered) };
   },
 };
 

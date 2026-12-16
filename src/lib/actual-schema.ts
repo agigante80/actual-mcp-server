@@ -42,6 +42,7 @@ export const ACTUAL_SCHEMA: DatabaseSchema = {
     date: { type: 'date', required: true },
     imported_id: { type: 'string' },
     imported_payee: { type: 'string' },
+    raw_synced_data: { type: 'string' }, // #888: the listings drop it, a query returns it by name
     error: { type: 'json' },
     cleared: { type: 'boolean' },
     pending: { type: 'boolean' },

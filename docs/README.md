@@ -36,6 +36,8 @@ Every page under `docs/` is listed here, grouped by what you came to do. `npm ru
 - [architecture/0004-internal-send-seam-and-feature-disabled-refusal-move-to-ticket-2.md](architecture/0004-internal-send-seam-and-feature-disabled-refusal-move-to-ticket-2.md): ADR 0004, the internal-send seam and `FeatureDisabledRefusal` move to ticket 2 of the budget automations work.
 - [architecture/0005-categorized-on-budget-leg-of-an-off-budget-transfer-is-a-regular-transaction-in-grouped.md](architecture/0005-categorized-on-budget-leg-of-an-off-budget-transfer-is-a-regular-transaction-in-grouped.md): ADR 0005, the categorized on-budget leg of a transfer to or from an off-budget account counts as a regular transaction in the grouped report (#884).
 - [architecture/0006-updater-split-by-trust.md](architecture/0006-updater-split-by-trust.md): ADR 0006, the automatic updater runs third-party code and holds its App token in two different jobs
+- [architecture/0007-npm-publish-job-installs-without-scripts-or-cache.md](architecture/0007-npm-publish-job-installs-without-scripts-or-cache.md): ADR 0007, the npm publish job installs without install scripts and restores no package cache (#893).
+- [architecture/0008-listings-omit-raw-synced-data-run-query-returns-it-by-name.md](architecture/0008-listings-omit-raw-synced-data-run-query-returns-it-by-name.md): ADR 0008, transaction listings leave out `raw_synced_data`, and `run_query` returns it by name (#888).
 - [explanation/security-and-privacy.md](explanation/security-and-privacy.md): auth model, threat model and hardening.
 - [explanation/compact-tool-surface.md](explanation/compact-tool-surface.md): the 15-tool compact surface: decision record, naming rules and the mapping of all 85 tools.
 

@@ -85,6 +85,7 @@ const VALID_COLUMN = [
   "SELECT id FROM transactions WHERE imported_payee LIKE '%amazon%'",
   'SELECT id FROM transactions WHERE imported_payee IS NULL',
 ];
+VALID_COLUMN.push('SELECT id, raw_synced_data FROM transactions LIMIT 5'); // #888: readable on request, by name
 for (const q of VALID_COLUMN) {
   ok(`accepts real column: ${q.slice(40)}`, () => assert.strictEqual(validateQuery(q).valid, true));
 }
@@ -105,6 +106,10 @@ for (const q of [
 ]) {
   ok(`no "NOT" field error: ${q.slice(40)}`, () => assert.ok(!fieldErrors(q).some((m) => /"NOT"/i.test(m)), JSON.stringify(fieldErrors(q))));
 }
+ok('a misspelled raw_synced_data is refused by name (#888)', () => {
+  const errs = fieldErrors('SELECT id, raw_synced_dat FROM transactions LIMIT 5');
+  assert.ok(errs.some((m) => m.includes('Field "raw_synced_dat" does not exist in table "transactions"')), JSON.stringify(errs));
+});
 ok('a real unknown field before NOT LIKE is still rejected by name', () => {
   const errs = fieldErrors("SELECT id FROM transactions WHERE bogus NOT LIKE '%x%'");
   assert.ok(errs.some((m) => m.includes('"bogus"')) && !errs.some((m) => /"NOT"/i.test(m)), JSON.stringify(errs));
