@@ -12,6 +12,9 @@
 // #863 adds the split inside dependency-update.yml: a job that runs npm code holds no
 // credential and no write scope, and the job that holds the App token runs no npm or
 // node code (checkTrustSplit below).
+// #893 adds two rules for ci-cd.yml (checkPublishInstall below): a job that can mint an
+// OIDC token installs without install scripts and restores no package cache, and the job
+// that runs the unit tests holds a read-only token.
 // The environments, their policies and the rulesets that protect the trusted
 // refs live in repository settings; docs/explanation/security-and-privacy.md is
 // their versioned record. A new file rather than a case in
@@ -142,6 +145,49 @@ export function checkTrustSplit(doc) {
         messages.push('the handoff artifact must be downloaded outside the checkout (#863)');
       }
     }
+  }
+  return messages;
+}
+
+// #893. Code that runs beside `id-token: write` can publish under our name. Keyed on the
+// permission, so a new or renamed publish job is covered. An allowlist, because install scripts
+// have many ways back in (`npm rebuild`, `npx`, a bare `yarn`). Each command must carry the flag
+// itself: an env or .npmrc setting is not seen and is therefore refused. Not seen either: a call
+// inside a script file or an action. What still runs is the build
+// (docs/explanation/security-and-privacy.md names that residual).
+const PUBLISH_COMMANDS = [
+  /^npm --version$/,
+  /^npm ci --ignore-scripts$/,
+  /^npm run build$/,
+  /^npm publish( --(provenance|access public))*$/,
+];
+
+export function checkPublishInstall(doc) {
+  const messages = [];
+  for (const [id, job] of Object.entries(doc.jobs || {})) {
+    if (!requestsIdToken(job.permissions ?? doc.permissions)) continue;
+    const steps = job.steps || [];
+    const script = (s) => String(s.run ?? '').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').replace(/\\\n/g, ' ');
+    // One command per entry: command substitutions are split out, then plain `echo` text is skipped.
+    const refusedCommands = steps
+      .flatMap((s) => script(s).split(/[\n;&|`()]+/))
+      .map((c) => c.replace(/\s#.*$/, '').replace(/\s+/g, ' ').trim())
+      .filter((c) => PACKAGE_MANAGER.test(c) && !/^echo\s/.test(c) && !PUBLISH_COMMANDS.some((ok) => ok.test(c)));
+    for (const c of refusedCommands) {
+      messages.push(`job ${id} can mint a publish credential and runs a command not listed in PUBLISH_COMMANDS: ${c}`);
+    }
+    if (steps.some((s) => {
+      const uses = String(s.uses ?? '');
+      if (uses.startsWith('actions/cache')) return true;
+      // setup-node turns the npm cache on by itself unless package-manager-cache is false.
+      return uses.startsWith('actions/setup-node')
+        && (s.with?.cache !== undefined || String(s.with?.['package-manager-cache']) !== 'false');
+    })) {
+      messages.push(`job ${id} can mint a publish credential and may restore a package cache`);
+    }
+  }
+  if (!same(doc.jobs?.test?.permissions, { contents: 'read' })) {
+    messages.push('job test must hold contents: read and nothing else');
   }
   return messages;
 }
@@ -442,6 +488,67 @@ check('develop is synced before the watch, and the watch survives a failed sync'
   const watch = steps.findIndex((s) => /gh run watch/.test(s.run ?? ''));
   return sync > 0 && watch > sync && steps[watch].if === "${{ !cancelled() && steps.push.outcome == 'success' }}";
 });
+
+// #893
+const PUBLISH = 'npm-publish';
+const refusedCommand = (c) => `job ${PUBLISH} can mint a publish credential and runs a command not listed in PUBLISH_COMMANDS: ${c}`;
+const CACHE_BACK = `job ${PUBLISH} can mint a publish credential and may restore a package cache`;
+const TEST_SCOPE = 'job test must hold contents: read and nothing else';
+
+check('the publish job installs without scripts or cache, and the test job is read-only', () => {
+  const doc = load('ci-cd.yml');
+  if (!doc.jobs[PUBLISH].steps.some((s) => /npm ci/.test(s.run ?? ''))) throw new Error('the publish job no longer installs');
+  const messages = checkPublishInstall(doc);
+  if (messages.length) throw new Error(JSON.stringify(messages));
+  return true;
+});
+
+function publishNegative(label, mutate, expected) {
+  check(`refused: ${label}`, () => {
+    const doc = load('ci-cd.yml');
+    const steps = doc.jobs[PUBLISH].steps;
+    mutate({
+      jobs: doc.jobs,
+      steps,
+      install: steps.find((s) => /npm ci/.test(s.run ?? '')),
+      setup: steps.find((s) => String(s.uses ?? '').startsWith('actions/setup-node')),
+    });
+    const messages = checkPublishInstall(doc);
+    if (!same(messages, expected)) throw new Error(`got ${JSON.stringify(messages)}`);
+    return true;
+  });
+}
+for (const [run, named] of [
+  ['npm ci', 'npm ci'],
+  ['npm install', 'npm install'],
+  ['npm --silent ci', 'npm --silent ci'],
+  ['npm ci --ignore-scripts=false', 'npm ci --ignore-scripts=false'],
+  ['npm ci # --ignore-scripts', 'npm ci'],
+  ['npm ci --ignore-scripts && npm install x', 'npm install x'],
+  ['npm ci --ignore-scripts\nnpm rebuild', 'npm rebuild'],
+  ['npm run build\nnpm ci', 'npm ci'],
+  ['echo "$(npm ci)"', 'npm ci'],
+  ['sh -c "npm ci"', 'sh -c "npm ci"'],
+  ['npm ci --ignore-scripts\nnpx --yes some-tool', 'npx --yes some-tool'],
+  ['npm ci --ignore-scripts\nnpm exec some-tool', 'npm exec some-tool'],
+  ['npm ci --ignore-scripts\nyarn', 'yarn'],
+  ['npm ci --ignore-scripts\nnpm run other', 'npm run other'],
+]) {
+  publishNegative(`a package manager command off the list (${JSON.stringify(run)})`, ({ install }) => { install.run = run; }, [refusedCommand(named)]);
+}
+check('an allowed command split over lines is still allowed', () => {
+  const doc = load('ci-cd.yml');
+  doc.jobs[PUBLISH].steps.find((s) => /npm publish --/.test(s.run ?? '')).run = 'npm publish \\\n  --provenance \\\n  --access public';
+  return checkPublishInstall(doc).length === 0;
+});
+publishNegative('cache: npm on setup-node', ({ setup }) => { setup.with.cache = 'npm'; }, [CACHE_BACK]);
+publishNegative('package-manager-cache left to its default', ({ setup }) => { delete setup.with['package-manager-cache']; }, [CACHE_BACK]);
+publishNegative('package-manager-cache: true', ({ setup }) => { setup.with['package-manager-cache'] = true; }, [CACHE_BACK]);
+publishNegative('an actions/cache step', ({ steps }) => { steps.push({ uses: 'actions/cache@v5' }); }, [CACHE_BACK]);
+publishNegative('an actions/cache/restore step', ({ steps }) => { steps.push({ uses: 'actions/cache/restore@v5' }); }, [CACHE_BACK]);
+publishNegative('the test job without a permissions block', ({ jobs }) => { delete jobs.test.permissions; }, [TEST_SCOPE]);
+publishNegative('the test job with packages: write', ({ jobs }) => { jobs.test.permissions = { contents: 'read', packages: 'write' }; }, [TEST_SCOPE]);
+publishNegative('the test job with contents: write', ({ jobs }) => { jobs.test.permissions = { contents: 'write' }; }, [TEST_SCOPE]);
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`);

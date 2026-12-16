@@ -371,6 +371,10 @@ jobs:
     timeout-minutes: 15
     needs: version
     if: ${{ github.event.inputs.skip_tests != 'true' }}
+    # Least privilege (#893): this job runs every dependency's install script and code.
+    # Pinned by tests/unit/workflow_secret_environment.test.js.
+    permissions:
+      contents: read
     steps:
       - name: 📥 Checkout repository
         uses: actions/checkout@v7
@@ -924,7 +928,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: 'npm'
+          # #893: no package cache here. Any run on main can write the cache a tag run
+          # restores, and setup-node turns the npm cache on by itself unless told not to.
+          package-manager-cache: false
 
       - name: ✅ Assert npm >= 11.5.1 (bundled, no in-place self-upgrade)
         run: |
@@ -936,8 +942,10 @@ jobs:
             exit 1
           fi
 
-      - name: 📦 Install dependencies
-        run: npm ci
+      # #893, ADR 0007: an install script here could request the OIDC token and publish
+      # under our name. The build does not need any.
+      - name: 📦 Install dependencies (no install scripts)
+        run: npm ci --ignore-scripts
 
       - name: 🏗️ Build project
         run: npm run build

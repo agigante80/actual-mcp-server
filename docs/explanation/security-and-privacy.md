@@ -612,7 +612,8 @@ environment recreates it with no policy. To roll back after the secrets moved, r
 then the code: re-add both repository secrets, clear the npm Trusted Publisher environment on
 npmjs.com, and only then revert the `environment:` lines. Known residuals:
 `GITHUB_TOKEN` write scopes (`packages: write` for GHCR, `contents: write`, `actions: write`)
-are requested by the workflow itself and no environment can withhold them (#864); and
+are requested by the workflow itself and no environment can withhold them (#864; the unit test job
+holds `contents: read` only since #893); and
 `mcp-publisher login github-oidc` has no environment binding on the registry side, so its
 protection is the `release` policy alone.
 
@@ -641,14 +642,17 @@ What this does not close:
   published in any case, as before. The CI/CD run on the tag is the second check.
 - A compromised first job can point any `package-lock.json` entry at any tarball that exists on the
   npm registry, under another package's name too. On the tag, `npm-publish` installs from that lockfile with
-  `id-token: write`.
+  `id-token: write`. Since #893 it runs no install scripts, but the build that follows still runs code
+  from `node_modules`: the TypeScript compiler, or any locked package that declares a command such as
+  `tsc`, `node` or `sh`. A tampered entry can therefore still publish under our name (ADR 0007).
 - The second job does not repeat the version rules of the first one (newer than `main`, not on the
   denylist, old enough). A compromised first job can therefore pick an older or denied API version,
   which gives it less than the lockfile entry above.
 - A compromised first job can report that there is nothing to update, which hides an update. It
   cannot report a release: only the second job's own success counts.
-- Any run on `main` can write the caches that the tag run restores (the Docker layer cache and the
-  npm cache), so the tag run is not a fully independent check.
+- Any run on `main` can write the caches that the tag run restores (the Docker layer cache, and the
+  npm cache of the test jobs), so the tag run is not a fully independent check. The job that
+  publishes to npm restores no cache (#893).
 
 ### Third-party GitHub Apps with write access (#693)
 
