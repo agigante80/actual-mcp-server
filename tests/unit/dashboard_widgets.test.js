@@ -27,6 +27,7 @@ const W_MD = '70000000-0000-4000-8000-000000000004'; // markdown-card on P_ONE
 const W_CR = '70000000-0000-4000-8000-000000000005'; // custom-report on P_ONE
 const W_UNKNOWN = '70000000-0000-4000-8000-0000000000ff';
 const REPORT = '80000000-0000-4000-8000-000000000001';
+const OTHER_REPORT = '80000000-0000-4000-8000-000000000002';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let pages = [];
@@ -49,7 +50,12 @@ const apiDefault = (apiMod.default || apiMod);
 apiDefault.sync = async () => {};
 apiDefault.getDashboardPages = async () => pages.map((p) => ({ ...p }));
 apiDefault.getDashboardWidgets = async (pageId) => widgets.filter((w) => pageId === undefined || w.dashboard_page_id === pageId).map((w) => ({ ...w }));
-apiDefault.runQuery = async () => ({ data: reports.map((id) => ({ id })) });
+// Applies the query's own table and id filter, so a guard that drops or mis-keys the filter is caught.
+apiDefault.runQuery = async (query) => {
+  const { table, filterExpressions } = query.serialize();
+  if (table !== 'custom_reports') return { data: [] };
+  return { data: reports.map((id) => ({ id })).filter((row) => filterExpressions.every((f) => Object.entries(f).every(([k, v]) => row[k] === v))) };
+};
 apiDefault.addDashboardWidget = async (w) => { raw('add', w); };
 apiDefault.updateDashboardWidget = async (w) => { raw('update', w); };
 apiDefault.removeDashboardWidget = async (id) => { raw('remove', id); };
@@ -123,7 +129,7 @@ console.log('\n[#708] NEGATIVE add_widget');
   check(calls.length === 0, 'unknown page: the raw add is never made', JSON.stringify(calls));
 
   setup();
-  reports = [];
+  reports = [OTHER_REPORT]; // another saved report must not satisfy the check
   r = await attempt(() => adapter.addDashboardWidget({ page_id: P_ONE, widget_type: 'custom-report', meta: { id: REPORT } }));
   check(refused(r, NotFoundRefusal, `Custom report "${REPORT}" not found. Copy the id from an existing custom-report widget`), 'a custom-report naming no saved report is refused', r.err?.message);
   check(calls.length === 0, 'unknown report: the raw add is never made', JSON.stringify(calls));
@@ -221,7 +227,7 @@ console.log('\n[#708] NEGATIVE update_widget');
     check(calls.length === 0, `${label}: the raw update is never made`, JSON.stringify(calls));
   }
   setup();
-  reports = [];
+  reports = [OTHER_REPORT]; // another saved report must not satisfy the check
   r = await attempt(() => adapter.updateDashboardWidget(W_CR, { id: REPORT }));
   check(refused(r, NotFoundRefusal, 'Custom report'), 'a custom-report widget pointed at no saved report is refused', r.err?.message);
   check(calls.length === 0, 'unknown report: the raw update is never made');
