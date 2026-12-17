@@ -270,10 +270,10 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // legacy 128417 to 128434, compact 44952 to 44969, all 173368 to 173402.
 // #895 (the query tools say raw_synced_data is large and only for troubleshooting bank sync) grows
 // every surface on purpose: legacy 128434 to 128521, compact 44969 to 45055, all 173402 to 173575.
-// #867 (date isbetween on the rule tools) grows every surface on purpose: legacy 128521 to 128649,
-// compact 45055 to 45087, all 173575 to 173735. The 26.12.0 budget range wording (#704) adds one byte to
-// actual_budgets_set_amount, so legacy 128650 and all 173736.
-const DEFAULT_BYTES = { legacy: 128650, compact: 45087, all: 173736 };
+// #867 (date isbetween on the rule tools) grows every surface on purpose: legacy 128521 to 128825,
+// compact 45055 to 45087, all 173575 to 173911. The 26.12.0 budget range wording (#704) adds nine bytes to
+// actual_budgets_set_amount, so legacy 128834 and all 173920.
+const DEFAULT_BYTES = { legacy: 128834, compact: 45087, all: 173920 };
 const DEFAULT_COUNT = { legacy: 85, compact: 15, all: 100 };
 const LIST_ENTITIES_DEFAULT_BYTES = 3900;
 
