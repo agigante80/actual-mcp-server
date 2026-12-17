@@ -94,6 +94,10 @@ On `manage_accounts` and `manage_categories`, `entity` is required for `create`,
 | `actual_tags_list` | `list_entities` (`type: "tag"`) | none |
 | `actual_dashboard_pages_list` | `list_entities` (`type: "dashboard_page"`) | none |
 | `actual_dashboard_widgets_list` | `list_entities` (`type: "dashboard_widget"`) | none |
+| `actual_dashboard_pages_create` | `manage_dashboards` (`action: "create_page"`) | none |
+| `actual_dashboard_pages_rename` | `manage_dashboards` (`action: "rename_page"`) | none |
+| `actual_dashboard_pages_delete` | `manage_dashboards` (`action: "delete_page"`) | none |
+| `actual_dashboard_pages_reset` | `manage_dashboards` (`action: "reset_page"`) | none |
 | `actual_tags_create` | `manage_categories` (`action: "create"`), when `entity: "tag"` | `entity` is not forwarded |
 | `actual_tags_update` | `manage_categories` (`action: "update"`), when `entity: "tag"` | `entity` is not forwarded |
 | `actual_tags_delete` | `manage_categories` (`action: "delete"`), when `entity: "tag"` | `entity` is not forwarded |

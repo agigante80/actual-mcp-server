@@ -639,7 +639,7 @@ await check('NEGATIVE: flat typing: two different name objects still publish an 
 // ---- registry and source guards ----
 
 await check('the shipped registry holds exactly the fourteen compact tools so far (#672 to #705)', () => {
-  assert.deepStrictEqual(COMPACT_TOOLS.map((t) => t.name), ['get_context', 'list_entities', 'search_transactions', 'summarize_transactions', 'list_budget_months', 'run_query', 'manage_transactions', 'manage_accounts', 'manage_categories', 'manage_payees', 'manage_rules', 'manage_schedules', 'manage_budget_months', 'manage_budget_files']);
+  assert.deepStrictEqual(COMPACT_TOOLS.map((t) => t.name), ['get_context', 'list_entities', 'search_transactions', 'summarize_transactions', 'list_budget_months', 'run_query', 'manage_transactions', 'manage_accounts', 'manage_categories', 'manage_payees', 'manage_rules', 'manage_schedules', 'manage_budget_months', 'manage_budget_files', 'manage_dashboards']);
 });
 
 await check('src/compact/ never imports the adapter or @actual-app/api, and never calls .call(', () => {

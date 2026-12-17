@@ -142,7 +142,7 @@ lock, so checking permissions preserves any budget another session has open.
 
 ### Tool Definitions
 
-91 tools organized by category:
+95 tools organized by category:
 
 ```
 src/tools/
@@ -227,6 +227,10 @@ src/tools/
 ├── schedules_delete.ts
 ├── dashboard_pages_list.ts             # Dashboard
 ├── dashboard_widgets_list.ts
+├── dashboard_pages_create.ts
+├── dashboard_pages_rename.ts
+├── dashboard_pages_delete.ts
+├── dashboard_pages_reset.ts
 ├── tags_list.ts                        # Tags
 ├── tags_create.ts
 ├── tags_update.ts
@@ -364,7 +368,7 @@ actual-mcp-server/
 │   │   ├── setup.ts              # OIDC/JWKS factory (AUTH_PROVIDER=oidc)
 │   │   └── budget-acl.ts         # Per-user budget ACL (email/sub/group)
 │   │
-│   ├── tools/                    # MCP tool definitions (91 tools + index.ts)
+│   ├── tools/                    # MCP tool definitions (95 tools + index.ts)
 │   │   ├── server_info.ts        # Server info
 │   │   ├── session_*.ts          # Session management
 │   │   ├── accounts_*.ts         # Accounts
@@ -396,7 +400,7 @@ actual-mcp-server/
 │   ├── e2e/                      # End-to-end tests (Playwright)
 │   │   ├── mcp-client.playwright.spec.ts  # Protocol compliance tests
 │   │   ├── docker.e2e.spec.ts             # Docker smoke tests
-│   │   ├── docker-all-tools.e2e.spec.ts   # All-tools Docker E2E (~80 named tests, all 91 tools)
+│   │   ├── docker-all-tools.e2e.spec.ts   # All-tools Docker E2E (~80 named tests, all 95 tools)
 │   │   ├── run-docker-e2e.sh              # Docker test orchestrator
 │   │   └── (#366: the suites/ tree was removed. It never executed, and every doc that
 │   │        named it now points at docker-all-tools.e2e.spec.ts instead)
@@ -458,7 +462,7 @@ actual-mcp-server/
 5. Tool Registry Initialization
    └─> src/actualToolsManager.ts loads all tools
    └─> Validates tool schemas
-   └─> Registers 91 tools (15 published on the default compact surface)
+   └─> Registers 95 tools (15 published on the default compact surface)
 
 6. MCP Connection Setup
    └─> Create ActualMCPConnection instance

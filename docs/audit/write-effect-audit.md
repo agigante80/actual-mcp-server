@@ -186,6 +186,10 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 | `actual_account_groups_update` | adapter pre-check against `getAccountGroups()`, throwing `NotFoundRefusal`, in the SAME queued operation as the write (#429) |
 | `actual_account_groups_delete` | same adapter pre-check (#429). Note the delete is not purely its own table: upstream nulls `account_group_id` on every member account first, which is why it claims no listing preservation |
 | `actual_tags_update` | adapter throws `notFoundMsg('Tag', ...)` |
+| `actual_dashboard_pages_create` | #707: upstream appends an empty page and returns its id, which the tool returns; one raw call, never retried |
+| `actual_dashboard_pages_rename` | #707: upstream creates a ghost page for an unknown id, so the adapter lists the pages first and throws `NotFoundRefusal` in the SAME queued operation as the write |
+| `actual_dashboard_pages_delete` | #707: upstream does nothing for an unknown id, so the same adapter pre-check applies; the only page is refused with a `ConflictRefusal` before the write (upstream also throws `Cannot delete the last dashboard page`) |
+| `actual_dashboard_pages_reset` | #707: upstream does nothing for an unknown id, so the same adapter pre-check applies; a reset replaces the widgets with the 12 defaults and has no undo |
 | `actual_rules_update` | adapter throws `Rule with id <id> not found` |
 | `actual_payees_delete` (unknown id) | adapter pre-check against `getPayees()` |
 | `actual_budgets_set_amount` (unknown category) | adapter pre-check since #89 |
