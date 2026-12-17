@@ -15,12 +15,12 @@
     "tools": 6
   },
   "legacy": {
-    "bytes": 128649,
+    "bytes": 128650,
     "label": "`MCP_TOOL_SURFACE=legacy`",
     "tools": 85
   },
   "legacy-chat": {
-    "bytes": 29902,
+    "bytes": 29903,
     "label": "Legacy, `MCP_TOOLSETS=chat`",
     "tools": 16
   },
