@@ -34,6 +34,11 @@ let widgets = [];
 let reports = [];
 let calls = [];
 let failNextWrite = false;
+// Every schema refusal as 'path: message', so a negative proves which field was refused and why.
+const why = (schema, v) => {
+  const p = schema.safeParse(v);
+  return p.success ? '' : p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' | ');
+};
 // A retry would make a second raw call, which succeeds: one call and an error prove there is none.
 const raw = (...call) => {
   calls.push(call);
@@ -128,20 +133,20 @@ console.log('\n[#708] NEGATIVE add_widget');
   const ok = { page_id: P_ONE, widget_type: 'net-worth-card' };
   check(t.safeParse(ok).success, 'the base input is valid');
   const msg = (v) => { const p = t.safeParse(v); return p.success ? null : p.error.issues.map((i) => i.message).join(' | '); };
-  check(msg({ ...ok, widget_id: W_ONE }) !== null, 'a caller supplied widget_id is refused (upstream would overwrite)', String(msg({ ...ok, widget_id: W_ONE })));
-  check(msg({ ...ok, widget_type: 'bogus-card' }) !== null, 'an unknown type is refused');
+  check(why(t, { ...ok, widget_id: W_ONE }) === ': Unrecognized key: "widget_id"', 'a caller supplied widget_id is refused (upstream would overwrite)', String(msg({ ...ok, widget_id: W_ONE })));
+  check(why(t, { ...ok, widget_type: 'bogus-card' }).startsWith('widget_type: Invalid option'), 'an unknown type is refused');
   check(msg({ ...ok, x: 1 })?.includes('give both, or neither'), 'x without y is refused', String(msg({ ...ok, x: 1 })));
   check(msg({ ...ok, y: 1 })?.includes('give both, or neither'), 'y without x is refused');
   check(t.safeParse({ ...ok, x: 0, y: 0 }).success, 'x and y together are accepted');
   check(msg({ ...ok, x: 9, y: 0 })?.includes('x + width must be at most 12'), 'x 9 with the omitted width (4) overflows the grid', String(msg({ ...ok, x: 9, y: 0 })));
   check(t.safeParse({ ...ok, x: 8, y: 0 }).success, 'x 8 with the omitted width (4) fits exactly');
   check(msg({ ...ok, x: 8, y: 0, width: 5 })?.includes('x + width must be at most 12'), 'x 8 with width 5 overflows');
-  check(msg({ ...ok, x: 12, y: 0 }) !== null, 'x 12 is out of range');
-  check(msg({ ...ok, x: -1, y: 0 }) !== null, 'x -1 is out of range');
-  check(msg({ ...ok, x: 0, y: 1001 }) !== null, 'y 1001 is out of range');
-  check(msg({ ...ok, width: 0 }) !== null && msg({ ...ok, width: 13 }) !== null, 'width 0 and 13 are out of range');
-  check(msg({ ...ok, height: 0 }) !== null && msg({ ...ok, height: 101 }) !== null, 'height 0 and 101 are out of range');
-  check(msg({ ...ok, width: 1.5 }) !== null, 'a fractional width is refused');
+  check(why(t, { ...ok, x: 12, y: 0 }).includes('x: x must be an integer from 0 to 11'), 'x 12 is out of range');
+  check(why(t, { ...ok, x: -1, y: 0 }) === 'x: x must be an integer from 0 to 11', 'x -1 is out of range');
+  check(why(t, { ...ok, x: 0, y: 1001 }) === 'y: y must be an integer from 0 to 1000', 'y 1001 is out of range');
+  check(why(t, { ...ok, width: 0 }) === 'width: width must be an integer from 1 to 12' && why(t, { ...ok, width: 13 }) === 'width: width must be an integer from 1 to 12', 'width 0 and 13 are out of range');
+  check(why(t, { ...ok, height: 0 }) === 'height: height must be an integer from 1 to 100' && why(t, { ...ok, height: 101 }) === 'height: height must be an integer from 1 to 100', 'height 0 and 101 are out of range');
+  check(why(t, { ...ok, width: 1.5 }) === 'width: width must be an integer from 1 to 12', 'a fractional width is refused');
   check(msg({ ...ok, widget_type: 'markdown-card' })?.includes('meta.content is required for markdown-card'), 'markdown-card without meta is refused', String(msg({ ...ok, widget_type: 'markdown-card' })));
   check(msg({ ...ok, widget_type: 'markdown-card', meta: {} })?.includes('meta.content is required for markdown-card'), 'markdown-card with empty meta is refused');
   check(msg({ ...ok, widget_type: 'markdown-card', meta: null })?.includes('meta.content is required'), 'markdown-card with null meta is refused');
@@ -227,10 +232,10 @@ console.log('\n[#708] NEGATIVE update_widget');
   r = await attempt(() => adapter.updateDashboardWidget(W_MD, { content: 3 }));
   check(!fromSchema.success && fromSchema.error.issues[0].message === r.err?.message, 'add_widget and update_widget refuse a bad meta in the same words', r.err?.message);
 
-  check(!tools.widgets_update.inputSchema.safeParse({ widget_id: W_ONE }).success, 'schema: meta is required (null clears)');
+  check(why(tools.widgets_update.inputSchema, { widget_id: W_ONE }).startsWith('meta: Invalid input'), 'schema: meta is required (null clears)');
   check(tools.widgets_update.inputSchema.safeParse({ widget_id: W_ONE, meta: null }).success, 'schema: null meta is accepted');
-  check(!tools.widgets_update.inputSchema.safeParse({ widget_id: W_ONE, meta: {}, type: 'x' }).success, 'schema: a type key is refused');
-  check(!tools.widgets_update.inputSchema.safeParse({ widget_id: 'nope', meta: {} }).success, 'schema: a malformed widget_id is refused');
+  check(why(tools.widgets_update.inputSchema, { widget_id: W_ONE, meta: {}, type: 'x' }).startsWith(': Unrecognized key: "type"'), 'schema: a type key is refused');
+  check(why(tools.widgets_update.inputSchema, { widget_id: 'nope', meta: {} }).startsWith('widget_id: Invalid dashboard widget ID format'), 'schema: a malformed widget_id is refused');
 }
 
 console.log('\n[#708] remove_widget');
@@ -245,7 +250,7 @@ console.log('\n[#708] remove_widget');
   const r = await attempt(() => adapter.removeDashboardWidget(W_UNKNOWN));
   check(refused(r, NotFoundRefusal, `Dashboard widget "${W_UNKNOWN}" not found`), 'NEGATIVE: an unknown widget is refused (upstream is silent)', r.err?.message);
   check(calls.length === 0, 'NEGATIVE: the raw remove is never made');
-  check(!tools.widgets_remove.inputSchema.safeParse({}).success, 'NEGATIVE: widget_id is required');
+  check(why(tools.widgets_remove.inputSchema, {}).startsWith('widget_id: Invalid input'), 'NEGATIVE: widget_id is required');
 }
 
 console.log('\n[#708] copy_widget');
@@ -267,7 +272,7 @@ console.log('\n[#708] copy_widget');
   r = await attempt(() => adapter.copyDashboardWidget(W_TWO, P_UNKNOWN));
   check(refused(r, NotFoundRefusal, `Dashboard page "${P_UNKNOWN}" not found`), 'NEGATIVE: an unknown target page is refused (upstream would leave an orphan)', r.err?.message);
   check(calls.length === 0, 'NEGATIVE: unknown page: no raw copy');
-  check(!tools.widgets_copy.inputSchema.safeParse({ widget_id: W_ONE }).success, 'NEGATIVE: page_id is required');
+  check(why(tools.widgets_copy.inputSchema, { widget_id: W_ONE }).startsWith('page_id: Invalid input'), 'NEGATIVE: page_id is required');
 }
 
 console.log('\n[#708] update_layout');
@@ -308,21 +313,23 @@ console.log('\n[#708] NEGATIVE update_layout');
   const t = tools.layout_update.inputSchema;
   const good = { widget_id: W_ONE, x: 0, y: 0, width: 4, height: 2 };
   const msg = (layout) => { const p = t.safeParse({ page_id: P_ONE, layout }); return p.success ? null : p.error.issues.map((i) => i.message).join(' | '); };
-  check(msg([]) !== null, 'an empty layout is refused');
-  check(msg(Array.from({ length: 101 }, (_, i) => ({ ...good, widget_id: `70000000-0000-4000-8000-${String(i).padStart(12, '0')}` }))) !== null, '101 entries are refused');
+  check(why(t, { page_id: P_ONE, layout: [] }) === 'layout: layout needs at least one entry', 'an empty layout is refused');
+  check(why(t, { page_id: P_ONE, layout: Array.from({ length: 101 }, (_, i) => ({ ...good, widget_id: `70000000-0000-4000-8000-${String(i).padStart(12, '0')}` })) }) === 'layout: layout takes at most 100 entries', '101 entries are refused');
   check(msg(Array.from({ length: 100 }, (_, i) => ({ ...good, widget_id: `70000000-0000-4000-8000-${String(i).padStart(12, '0')}` }))) === null, '100 entries are accepted');
   check(msg([good, good])?.includes(`widget_id "${W_ONE}" is listed twice`), 'a widget listed twice is refused', String(msg([good, good])));
   for (const key of ['widget_id', 'x', 'y', 'width', 'height']) {
     const { [key]: _drop, ...rest } = good;
-    check(msg([rest]) !== null, `an entry without ${key} is refused (only the four numbers and the id, all required)`);
+    check(why(t, { page_id: P_ONE, layout: [rest] }).startsWith(`layout.0.${key}: Invalid input`), `an entry without ${key} is refused (only the four numbers and the id, all required)`);
   }
-  check(msg([{ ...good, type: 'markdown-card' }]) !== null, 'an entry with a type key is refused (strict)');
-  check(msg([{ ...good, meta: { a: 1 } }]) !== null, 'an entry with a meta key is refused (strict)');
+  check(why(t, { page_id: P_ONE, layout: [{ ...good, type: 'markdown-card' }] }) === 'layout.0: Unrecognized key: "type"', 'an entry with a type key is refused (strict)');
+  check(why(t, { page_id: P_ONE, layout: [{ ...good, meta: { a: 1 } }] }) === 'layout.0: Unrecognized key: "meta"', 'an entry with a meta key is refused (strict)');
   check(msg([{ ...good, x: 9 }])?.includes('x + width must be at most 12'), 'x + width over 12 is refused');
   check(msg([{ ...good, x: 8 }]) === null, 'x 8 + width 4 fits exactly');
-  check(msg([{ ...good, x: 12 }]) !== null && msg([{ ...good, y: -1 }]) !== null && msg([{ ...good, width: 0 }]) !== null && msg([{ ...good, height: 0 }]) !== null, 'out of range numbers are refused');
-  check(msg([{ ...good, widget_id: 'nope' }]) !== null, 'a malformed widget_id is refused');
-  check(!t.safeParse({ layout: [good] }).success, 'page_id is required');
+  for (const [key, value, range] of [['x', 12, '0 to 11'], ['y', -1, '0 to 1000'], ['width', 0, '1 to 12'], ['height', 0, '1 to 100']]) {
+    check(why(t, { page_id: P_ONE, layout: [{ ...good, [key]: value }] }).includes(`layout.0.${key}: ${key} must be an integer from ${range}`), `${key} ${value} is out of range`);
+  }
+  check(why(t, { page_id: P_ONE, layout: [{ ...good, widget_id: 'nope' }] }).startsWith('layout.0.widget_id: Invalid dashboard widget ID format'), 'a malformed widget_id is refused');
+  check(why(t, { layout: [good] }).startsWith('page_id: Invalid input'), 'page_id is required');
 }
 
 console.log('\n[#708] NEGATIVE: a failed write is not retried');
