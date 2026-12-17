@@ -235,9 +235,9 @@ export function assertConditionOptions(condition: { field: string; op?: string; 
 }
 
 // #867: one bound of an isbetween range: cents on amount, a day on date. assertConditionValue checks
-// which one the field takes. The unit is stated once, on `value`: a describe per bound is published
-// twice in every rule tool.
-const RangeBound = z.union([z.number(), z.string()]);
+// which one the field takes. The unit is stated once, on `value`; the bound's own text stays short
+// because it is published twice in every rule tool.
+const RangeBound = z.union([z.number(), z.string()]).describe('Bound');
 
 // Define the schema for rule conditions and actions
 export const ConditionSchema = z.object({
