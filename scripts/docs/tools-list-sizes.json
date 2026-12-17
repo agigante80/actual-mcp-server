@@ -1,11 +1,11 @@
 {
   "compact": {
-    "bytes": 45055,
+    "bytes": 45087,
     "label": "Compact surface (default)",
     "tools": 15
   },
   "compact-chat": {
-    "bytes": 14742,
+    "bytes": 14774,
     "label": "Compact, `MCP_TOOLSETS=chat`",
     "tools": 6
   },
@@ -15,12 +15,12 @@
     "tools": 6
   },
   "legacy": {
-    "bytes": 128521,
+    "bytes": 128649,
     "label": "`MCP_TOOL_SURFACE=legacy`",
     "tools": 85
   },
   "legacy-chat": {
-    "bytes": 29854,
+    "bytes": 29902,
     "label": "Legacy, `MCP_TOOLSETS=chat`",
     "tools": 16
   },

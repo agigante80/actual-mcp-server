@@ -2893,6 +2893,48 @@ payee: payee.id,
     expect((await listRules()).length).toBe(before);
   });
 
+  // #867: the rule must FIRE, not only be stored: both bounds are inside the range, the day after is
+  // not. The account condition keeps the rule away from every other test's rows.
+  test('manage_rules create - a date isbetween rule is stored and applied on both bounds; a month is refused (#867)', async ({ mcp, makeAccount, makeCategory, cleanup }) => {
+    test.setTimeout(60000);
+    const account = await makeAccount();
+    const category = await makeCategory();
+    const actions = [{ op: 'set', field: 'category', value: category.id }];
+    const inAccount = { field: 'account', op: 'is', value: account.id };
+    const value = { num1: '2026-01-10', num2: '2026-01-20' };
+    const listRules = async () => {
+      const listed = (await mcp.call('list_entities', { type: 'rule' })) as any;
+      return (Array.isArray(listed) ? listed : (listed?.rules ?? [])) as any[];
+    };
+    const created = await mcp.call('manage_rules', { action: 'create', conditions: [inAccount, { field: 'date', op: 'isbetween', value }], actions });
+    const ruleId = (typeof created === 'string' ? created : created?.id) as string;
+    expect(ruleId, 'manage_rules create must return an id').toBeTruthy();
+    cleanup.add(CLEANUP_ORDER.rule, `rule 867 ${ruleId}`, async () => {
+      await mcp.call('manage_rules', { action: 'delete', id: ruleId }).catch(() => undefined);
+    });
+    const stored = (await listRules()).find((r: any) => r?.id === ruleId);
+    expect(stored?.conditions?.find((c: any) => c?.field === 'date')).toMatchObject({ op: 'isbetween', value });
+
+    const suffix = uniqueSuffix();
+    const days = ['2026-01-09', '2026-01-10', '2026-01-20', '2026-01-21'];
+    const rows = await importAndRead(mcp, account.id, days.map((date) => ({ date, amount: -1000, imported_id: `e2e-867-${date}-${suffix}` })));
+    expect(rows.map((r: any) => r?.category ?? null)).toEqual([null, category.id, category.id, null]);
+
+    const before = (await listRules()).length;
+    const attempt = await mcp.call('manage_rules', {
+      action: 'create',
+      conditions: [inAccount, { field: 'date', op: 'isbetween', value: { num1: '2026-01', num2: '2026-02' } }],
+      actions,
+    }).catch((e: Error) => e);
+    if (!(attempt instanceof Error)) {
+      const leaked = (typeof attempt === 'string' ? attempt : attempt?.id) as string;
+      await mcp.call('manage_rules', { action: 'delete', id: leaked }).catch(() => undefined);
+      throw new Error(`expected a refusal, a rule was created: ${leaked}`);
+    }
+    expect(attempt.message).toMatch(/Operator "isbetween" on field "date" requires \{num1, num2\} as two YYYY-MM-DD dates/);
+    expect((await listRules()).length).toBe(before);
+  });
+
   test('manage_rules create_batch - rejects an empty array at the schema (#485)', async ({ mcp }) => {
     await expect(mcp.call('manage_rules', { action: 'create_batch', rules: [] })).rejects.toThrow(/Validation error: rules/);
   });
@@ -6980,6 +7022,34 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     await expect(mcp.call('actual_rules_create', { conditions, actions }))
       .rejects.toThrow(/Invalid operator "gte" for field "payee_name"\. Field "payee_name" is a string field and only supports: is, isNot, contains, matches, doesNotContain, oneOf, notOneOf, hasTags, hasAnyTag\./);
     expect((await listRules()).length).toBe(before);
+  });
+
+  test('actual_rules_create create - a date isbetween range is stored as written; a day that does not exist is refused (#867)', async ({ mcp, makeCategory, cleanup }) => {
+    const category = await makeCategory();
+    const actions = [{ op: 'set', field: 'category', value: category.id }];
+    const marker = `E2E-Rule867-${uniqueSuffix()}`;
+    const note = { field: 'notes', op: 'contains', value: marker };
+    const value = { num1: '2026-01-10', num2: '2026-01-20' };
+    const listRules = async () => {
+      const listed = (await mcp.call('list_entities', { type: 'rule' })) as any;
+      return (Array.isArray(listed) ? listed : (listed?.rules ?? [])) as any[];
+    };
+    // By marker, so a refusal that ever stops working leaves nothing behind either.
+    cleanup.add(CLEANUP_ORDER.rule, `rules ${marker}`, async () => {
+      for (const r of await listRules()) {
+        if (JSON.stringify(r).includes(marker)) await mcp.call('manage_rules', { action: 'delete', id: r.id }).catch(() => undefined);
+      }
+    });
+    const raw = await mcp.call('actual_rules_create', { conditions: [note, { field: 'date', op: 'isbetween', value }], actions });
+    const id = (typeof raw === 'string' ? raw : raw?.id) as string;
+    const stored = (await listRules()).find((r: any) => r?.id === id);
+    expect(stored?.conditions?.find((c: any) => c?.field === 'date')).toMatchObject({ op: 'isbetween', value });
+
+    await expect(mcp.call('actual_rules_create', {
+      conditions: [note, { field: 'date', op: 'isbetween', value: { num1: '2026-02-30', num2: '2026-03-01' } }],
+      actions,
+    })).rejects.toThrow(/Operator "isbetween" on field "date" requires \{num1, num2\} as two YYYY-MM-DD dates/);
+    expect((await listRules()).filter((r: any) => JSON.stringify(r).includes(marker)).length).toBe(1);
   });
 
   test('actual_rules_create create - a condition options.outflow is stored and an unknown key is refused (#761)', async ({ mcp, makeCategory, cleanup }) => {

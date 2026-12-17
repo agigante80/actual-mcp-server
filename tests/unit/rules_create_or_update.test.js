@@ -229,6 +229,7 @@ const check = (cond, label, d = '') => cond ? pass(label) : fail(label, d);
       ['account onBudget ""', { field: 'account', op: 'onBudget', value: '' }],
       ['amount isbetween {1000, 5000}', { field: 'amount', op: 'isbetween', value: { num1: 1000, num2: 5000 } }],
       ['date isapprox', { field: 'date', op: 'isapprox', value: '2026-11-01' }],
+      ['date isbetween two days (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-12-01', num2: '2026-12-31' } }],
       ['payee_name oneOf an array of text', { field: 'payee_name', op: 'oneOf', value: ['Amazon', 'AMZN'] }],
     ]) {
       reset();
@@ -246,6 +247,8 @@ const check = (cond, label, d = '') => cond ? pass(label) : fail(label, d);
       ['saved', { field: 'saved', op: 'is', value: 'x' }, `Unknown condition field "saved". Valid fields: ${VALID}.`],
       ['amount isbetween 5000', { field: 'amount', op: 'isbetween', value: 5000 },
         'Operator "isbetween" requires {num1, num2} in integer cents, for example {"num1": 1000, "num2": 5000} (field: amount).'],
+      ['date isbetween two months (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-11', num2: '2026-12' } },
+        'Operator "isbetween" on field "date" requires {num1, num2} as two YYYY-MM-DD dates (real calendar days), for example {"num1": "2026-12-01", "num2": "2026-12-31"}.'],
       ['amount gte {num1, num2}', { field: 'amount', op: 'gte', value: { num1: 1, num2: 2 } }, 'Only "isbetween" takes a {num1, num2} value (field: amount, op: gte).'],
     ]) {
       reset();
@@ -284,6 +287,29 @@ const check = (cond, label, d = '') => cond ? pass(label) : fail(label, d);
     rulesResponse = existing();
     const other = await tool.call({ ...validInput, conditions: [amountCond(1000, 6000)] });
     check(other?.created === true && createCalls === 1 && updateCalls === 0, 'NEGATIVE: a different range creates a new rule');
+  }
+
+  console.log('\n[#867] rules_create_or_update: reversed date bounds are the same rule');
+  {
+    const { canonicalize } = await import('../../dist/src/lib/rule-matching.js');
+    const dateCond = (num1, num2) => ({ field: 'date', op: 'isbetween', value: { num1, num2 } });
+    const key = (num1, num2) => canonicalize(dateCond(num1, num2));
+    check(key('2026-12-01', '2026-12-31') === key('2026-12-31', '2026-12-01'), 'canonicalize treats both orders as one range');
+    check(key('2026-12-01', '2026-12-31') !== key('2026-12-01', '2027-01-31'), 'NEGATIVE: a different range stays a different key');
+    check(key('2026-12-01', 5) !== key(5, '2026-12-01'), 'NEGATIVE: a stored mixed pair is left as it is, and does not throw');
+
+    const existing = () => [{ id: 'existing-rule-id', stage: 'pre', conditionsOp: 'and',
+      conditions: [dateCond('2026-12-01', '2026-12-31')], actions: [{ op: 'set', field: 'notes', value: 'old' }] }];
+    reset();
+    rulesResponse = existing();
+    const out = await tool.call({ ...validInput, conditions: [dateCond('2026-12-31', '2026-12-01')] });
+    check(out?.id === 'existing-rule-id' && out?.created === false && updateCalls === 1 && createCalls === 0, 'reversed dates update the existing rule', JSON.stringify(out));
+    check(JSON.stringify(updatedRule?.conditions?.[0]?.value) === JSON.stringify({ num1: '2026-12-31', num2: '2026-12-01' }), '  and the bounds are written as sent', JSON.stringify(updatedRule?.conditions));
+
+    reset();
+    rulesResponse = existing();
+    const other = await tool.call({ ...validInput, conditions: [dateCond('2026-12-01', '2027-01-31')] });
+    check(other?.created === true && createCalls === 1 && updateCalls === 0, 'NEGATIVE: a different date range creates a new rule');
   }
 
   console.log('\n[#761] rules_create_or_update: options are part of the identity');

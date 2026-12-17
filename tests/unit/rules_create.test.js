@@ -233,6 +233,9 @@ console.log('\n[#711] one operator map, equal to what Actual accepts');
     ['amount isbetween {1000, 5000}', { field: 'amount', op: 'isbetween', value: { num1: 1000, num2: 5000 } }],
     ['amount isbetween with negative cents', { field: 'amount', op: 'isbetween', value: { num1: -5000, num2: -1000 } }],
     ['date isapprox "2026-11-01"', { field: 'date', op: 'isapprox', value: '2026-11-01' }],
+    ['date isbetween two days (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-12-01', num2: '2026-12-31' } }],
+    ['date isbetween with the later day first (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-12-31', num2: '2026-12-01' } }],
+    ['date isbetween one single day (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-12-01', num2: '2026-12-01' } }],
     ['imported_payee oneOf an array of text', { field: 'imported_payee', op: 'oneOf', value: ['AMAZON MKTP', 'AMZN'] }],
     ['payee_name notOneOf an array of text', { field: 'payee_name', op: 'notOneOf', value: ['Amazon'] }],
     ['payee_name contains "amazon"', { field: 'payee_name', op: 'contains', value: 'amazon' }],
@@ -245,14 +248,24 @@ console.log('\n[#711] one operator map, equal to what Actual accepts');
     check(JSON.stringify(calls[0]?.conditions?.[0]) === JSON.stringify(c), '  and the condition reaches the adapter as written', JSON.stringify(calls[0]?.conditions?.[0]));
   }
 
+  const DATE_RANGE = 'Operator "isbetween" on field "date" requires {num1, num2} as two YYYY-MM-DD dates (real calendar days), for example {"num1": "2026-12-01", "num2": "2026-12-31"}.';
   // Refused before the adapter, each with its exact message.
   for (const [label, c, message] of [
     ['category onBudget', { field: 'category', op: 'onBudget', value: '' },
       'Invalid operator "onBudget" for field "category". Field "category" is a id field and only supports: is, isNot, oneOf, notOneOf.'],
     ['payee_name gte', { field: 'payee_name', op: 'gte', value: 'x' },
       'Invalid operator "gte" for field "payee_name". Field "payee_name" is a string field and only supports: is, isNot, contains, matches, doesNotContain, oneOf, notOneOf, hasTags, hasAnyTag.'],
-    ['date isbetween', { field: 'date', op: 'isbetween', value: { num1: 1, num2: 2 } },
-      'Invalid operator "isbetween" for field "date". Field "date" is a date field and only supports: is, isapprox, gt, gte, lt, lte.'],
+    ['date isbetween two numbers (#867)', { field: 'date', op: 'isbetween', value: { num1: 1, num2: 2 } }, DATE_RANGE],
+    ['date isbetween two months (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-11', num2: '2026-12' } }, DATE_RANGE],
+    ['date isbetween with a first day that does not exist (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-02-30', num2: '2026-12-01' } }, DATE_RANGE],
+    ['date isbetween with a second day that does not exist (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-01-01', num2: '2026-02-30' } }, DATE_RANGE],
+    ['date isbetween one plain day (#867)', { field: 'date', op: 'isbetween', value: '2026-12-01' }, DATE_RANGE],
+    ['date is a range (#867)', { field: 'date', op: 'is', value: { num1: '2026-12-01', num2: '2026-12-31' } },
+      'Only "isbetween" takes a {num1, num2} value (field: date, op: is).'],
+    ['amount isbetween two dates (#867)', { field: 'amount', op: 'isbetween', value: { num1: '2026-12-01', num2: '2026-12-31' } },
+      'Operator "isbetween" requires {num1, num2} in integer cents, for example {"num1": 1000, "num2": 5000} (field: amount).'],
+    ['amount isbetween cents sent as text (#867)', { field: 'amount', op: 'isbetween', value: { num1: '1000', num2: 5000 } },
+      'Operator "isbetween" requires {num1, num2} in integer cents, for example {"num1": 1000, "num2": 5000} (field: amount).'],
     ['payee contains (a text operator on an id field)', { field: 'payee', op: 'contains', value: 'amazon' },
       'Invalid operator "contains" for field "payee". Field "payee" is a id field and only supports: is, isNot, oneOf, notOneOf. To match by name use "payee_name" or "imported_payee".'],
     ['category matches', { field: 'category', op: 'matches', value: 'Food' },
@@ -283,6 +296,11 @@ console.log('\n[#711] one operator map, equal to what Actual accepts');
   const r = await attempt(rule([{ field: 'description', op: 'contains', value: 'x' }], [okAct]));
   const listed = r.message.split('Valid fields: ')[1] ?? '';
   check(listed !== '' && !/\b(description|saved)\b/.test(listed), 'NEGATIVE: the valid-field list omits description and saved', listed);
+
+  // #867: a missing bound fails the shared schema, which names both bounds (it read "Invalid input").
+  const half = await attempt(rule([{ field: 'date', op: 'isbetween', value: { num1: '2026-12-01' } }], [okAct]));
+  check(half.threw && half.message.includes('value must be text, a number, true or false, an array of text, or a range with both num1 and num2') && calls.length === 0,
+    'NEGATIVE: a range without num2 is refused naming num2, before the adapter (#867)', half.message);
 
   // A fractional bound passes Zod (the schema publishes plain numbers) and is refused here.
   const z = await attempt(rule([{ field: 'amount', op: 'isbetween', value: { num1: 10.5, num2: 20 } }], [okAct]));

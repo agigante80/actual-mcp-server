@@ -82,6 +82,7 @@ console.log('\n[#711] rules_update: the shared operator map, same messages as ac
     ['account onBudget ""', { field: 'account', op: 'onBudget', value: '' }],
     ['amount isbetween {1000, 5000}', { field: 'amount', op: 'isbetween', value: { num1: 1000, num2: 5000 } }],
     ['date isapprox', { field: 'date', op: 'isapprox', value: '2026-11-01' }],
+    ['date isbetween two days (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-12-01', num2: '2026-12-31' } }],
     ['imported_payee oneOf an array of text', { field: 'imported_payee', op: 'oneOf', value: ['AMAZON MKTP', 'AMZN'] }],
     ['payee_name contains', { field: 'payee_name', op: 'contains', value: 'amazon' }],
   ]) {
@@ -97,6 +98,8 @@ console.log('\n[#711] rules_update: the shared operator map, same messages as ac
     ['saved', { field: 'saved', op: 'is', value: 'x' }, `Unknown condition field "saved". Valid fields: ${VALID}.`],
     ['amount isbetween 5000', { field: 'amount', op: 'isbetween', value: 5000 },
       'Operator "isbetween" requires {num1, num2} in integer cents, for example {"num1": 1000, "num2": 5000} (field: amount).'],
+    ['date isbetween two months (#867)', { field: 'date', op: 'isbetween', value: { num1: '2026-11', num2: '2026-12' } },
+      'Operator "isbetween" on field "date" requires {num1, num2} as two YYYY-MM-DD dates (real calendar days), for example {"num1": "2026-12-01", "num2": "2026-12-31"}.'],
     ['amount lt {num1, num2}', { field: 'amount', op: 'lt', value: { num1: 1, num2: 2 } }, 'Only "isbetween" takes a {num1, num2} value (field: amount, op: lt).'],
   ]) {
     const m = await attempt([c]);
