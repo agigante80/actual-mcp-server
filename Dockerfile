@@ -1,8 +1,26 @@
+# Production dependencies only, in a stage of their own, so build and test tooling
+# never ships. Installed under /deps so the runtime stage can copy app/node_modules
+# including the app/ directory entry itself.
+FROM node:22-alpine AS prod-deps
+WORKDIR /deps/app
+RUN apk add --no-cache python3 make g++
+COPY package.json package-lock.json* ./
+# Keep the result byte-identical while the dependencies are unchanged, or every
+# release gives node_modules a new layer digest and users download it all again:
+# drop the files that carry this package's version (.package-lock.json is only npm's
+# install cache) and pin the mtimes, which default to install time.
+# PYTHONHASHSEED is needed for node-gyp older than 11.3.0 (node:22.22.0 has 11.2.0): it
+# writes better-sqlite3/build/Makefile in Python set order, which is random per run
+# unless the seed is fixed. Newer versions sort it.
+RUN PYTHONHASHSEED=0 npm ci --omit=dev \
+  && rm -f package.json package-lock.json node_modules/.package-lock.json \
+  && find /deps -exec touch -h -d @0 {} +
+
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json* ./
-RUN apk add --no-cache python3 make g++
-RUN npm ci --production=false
+# tsc needs no native addon, so skip install scripts (and the compiler toolchain).
+RUN npm ci --include=dev --ignore-scripts
 COPY . ./
 RUN npm run build
 
@@ -10,19 +28,15 @@ FROM node:22-alpine AS runtime
 # MCP Registry ownership check (#610): the registry reads this label from the
 # published image, so it must be in the runtime stage, not the build stage.
 LABEL io.modelcontextprotocol.server.name="io.github.agigante80/actual-mcp-server"
+# Directly above the base image, before any other layer: Docker's classic image store
+# reuses a layer only when every layer below it is unchanged too, and an uncached
+# `apk add` is not. --link makes the digest independent of the layers below.
+COPY --link --from=prod-deps /deps/ /
 WORKDIR /app
 ENV NODE_ENV=production
-# Accept VERSION as build argument and set as environment variable
-ARG VERSION=unknown
-ENV VERSION=${VERSION}
 # Runtime tools for the PUID/PGID entrypoint (#227): su-exec drops privileges,
 # shadow gives usermod/groupmod, tini is the init that reaps and forwards signals.
 RUN apk add --no-cache su-exec shadow tini
-
-COPY --from=build /app/package.json ./
-COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/scripts ./scripts
 
 # Non-root user with an EXPLICIT uid/gid so the entrypoint can remap it to the
 # host's PUID/PGID on Unraid.
@@ -41,6 +55,16 @@ ENV MCP_BRIDGE_DATA_DIR=/app/data
 # PUID/PGID privilege-drop entrypoint (#227).
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# Files that change with every release go last.
+COPY --from=build /app/package.json ./
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/dist ./dist
+
+# Accept VERSION as build argument and set as environment variable. Declared after
+# the last RUN: an ARG is part of the cache key of every RUN that follows it.
+ARG VERSION=unknown
+ENV VERSION=${VERSION}
 
 # NOTE: the container starts as ROOT so the entrypoint can align PUID/PGID and
 # fix volume ownership, then drops to the non-root `app` user via su-exec. No
