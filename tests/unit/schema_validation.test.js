@@ -766,26 +766,26 @@ async function expectCallError(tool, input, label) {
   const dl_update = await import('../../dist/src/tools/dashboard_layout_update.js').then(m => m.default);
   const DW_ID = '60000000-0000-4000-8000-000000000002';
   if (!expectParseOk(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card' }, 'add: page_id and widget_type accepted')) fail();
-  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'bogus-card' }, 'add: unknown widget_type rejected')) fail();
-  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card', widget_id: DW_ID }, 'add: a caller widget_id rejected')) fail();
+  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'bogus-card' }, 'add: unknown widget_type rejected', /Invalid option: expected one of/)) fail();
+  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card', widget_id: DW_ID }, 'add: a caller widget_id rejected', /Unrecognized key[\s\S]*widget_id/)) fail();
   if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card', x: 2 }, 'add: x without y rejected', /x and y/)) fail();
-  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card', x: 10 }, 'add: x without y and width omitted rejected')) fail();
+  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card', x: 10 }, 'add: x without y and width omitted rejected', /x and y: give both, or neither/)) fail();
   if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'net-worth-card', x: 10, y: 0 }, 'add: x + default width over 12 rejected', /x \+ width must be at most 12/)) fail();
-  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'markdown-card', meta: {} }, 'add: markdown-card needs meta.content')) fail();
+  if (!expectParseError(dw_add, { page_id: DP_ID, widget_type: 'markdown-card', meta: {} }, 'add: markdown-card needs meta.content', /meta\.content is required for markdown-card/)) fail();
   if (!expectParseOk(dw_update, { widget_id: DW_ID, meta: { a: 1 } }, 'update: widget_id and meta accepted')) fail();
   if (!expectParseOk(dw_update, { widget_id: DW_ID, meta: null }, 'update: null meta accepted')) fail();
   if (!expectParseError(dw_update, { widget_id: 'x', meta: {} }, 'update: malformed widget_id rejected', /Invalid dashboard widget ID format/)) fail();
-  if (!expectParseError(dw_update, { widget_id: DW_ID, meta: { a: 1 }, type: 'x' }, 'update: type cannot change')) fail();
+  if (!expectParseError(dw_update, { widget_id: DW_ID, meta: { a: 1 }, type: 'x' }, 'update: type cannot change', /Unrecognized key[\s\S]*type/)) fail();
   if (!expectParseOk(dw_remove, { widget_id: DW_ID }, 'remove: widget_id accepted')) fail();
-  if (!expectParseError(dw_remove, {}, 'remove: widget_id required')) fail();
+  if (!expectParseError(dw_remove, {}, 'remove: widget_id required', /"widget_id"[\s\S]*received undefined/)) fail();
   if (!expectParseOk(dw_copy, { widget_id: DW_ID, page_id: DP_ID }, 'copy: widget_id and page_id accepted')) fail();
-  if (!expectParseError(dw_copy, { widget_id: DW_ID }, 'copy: page_id required')) fail();
+  if (!expectParseError(dw_copy, { widget_id: DW_ID }, 'copy: page_id required', /"page_id"[\s\S]*received undefined/)) fail();
   const DL_ENTRY = { widget_id: DW_ID, x: 0, y: 0, width: 4, height: 2 };
   if (!expectParseOk(dl_update, { page_id: DP_ID, layout: [DL_ENTRY] }, 'layout: one entry accepted')) fail();
-  if (!expectParseError(dl_update, { page_id: DP_ID, layout: [] }, 'layout: empty list rejected')) fail();
+  if (!expectParseError(dl_update, { page_id: DP_ID, layout: [] }, 'layout: empty list rejected', /layout needs at least one entry/)) fail();
   if (!expectParseError(dl_update, { page_id: DP_ID, layout: [DL_ENTRY, DL_ENTRY] }, 'layout: a repeated widget_id rejected', /listed twice/)) fail();
-  if (!expectParseError(dl_update, { page_id: DP_ID, layout: [{ widget_id: DW_ID, x: 0, y: 0, width: 4 }] }, 'layout: a missing height rejected')) fail();
-  if (!expectParseError(dl_update, { page_id: DP_ID, layout: [{ ...DL_ENTRY, type: 'x' }] }, 'layout: an extra key rejected')) fail();
+  if (!expectParseError(dl_update, { page_id: DP_ID, layout: [{ widget_id: DW_ID, x: 0, y: 0, width: 4 }] }, 'layout: a missing height rejected', /"height"[\s\S]*received undefined/)) fail();
+  if (!expectParseError(dl_update, { page_id: DP_ID, layout: [{ ...DL_ENTRY, type: 'x' }] }, 'layout: an extra key rejected', /Unrecognized key[\s\S]*type/)) fail();
 
   // ── actual_tags_update ──────────────────────────────────────────────────
   console.log('\n[actual_tags_update -- schema validation]');
