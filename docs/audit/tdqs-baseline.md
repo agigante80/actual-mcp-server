@@ -443,7 +443,7 @@ Reopen the ten-tool question only if a later reading shows Conciseness rising on
 
 ## manage_tags merged into manage_categories (#705)
 
-`manage_tags` (last read 4.6 to 4.9, mean 4.8) is gone as a listed tool: its three actions are `entity: "tag"` of `manage_categories`, and the old name stays a deprecated alias that is never listed. The merged `manage_categories` description carries the tag clauses and the shorter parameter text below. No scorer was run for this change: the user runs the TDQS scorer, so the merged tool has no reading yet and the numbers above are stale for both tools.
+`manage_tags` (last read 4.6 to 4.9, mean 4.8) is gone as a listed tool: its three actions are `entity: "tag"` of `manage_categories`, and the old name stays a deprecated alias that is never listed. The merged `manage_categories` description carries the tag clauses and the shorter parameter text below. The readings before and after the merge are in the section "Scores for the Dashboards phase" below.
 
 Wording cut from `manage_categories` to fit the 4,090 byte ceiling with the tag text added (experimental `budget_automations` on, the largest case). No tag fact was dropped.
 
@@ -458,3 +458,17 @@ Wording cut from `manage_categories` to fit the 4,090 byte ceiling with the tag 
 | `entity` parameter | category, category_group or tag. | Entity kind. |
 | `id` parameter | Category id (group id with entity category_group, tag id with entity tag). | Category, group or tag id, per entity. |
 | `confirm_note_switch` parameter | set_automations: true confirms switching a note-managed category to the editor. | true confirms switching a note-managed category to the editor. |
+
+## Scores for the Dashboards phase (2026-12-17, #705 to #708)
+
+Scored with `opencode/deepseek-v4.1-flash-free`, 3 runs per tool, medians, on the compact surface. These compare our own texts with the same scorer; they are not Glama's numbers.
+
+| Tool | Text scored | Runs | TDQS |
+| :--- | :--- | :--- | ---: |
+| `manage_tags` | before the merge (v0.45.0) | 4.8, 5, 4.9 | 4.9 |
+| `manage_categories` | before the merge (v0.45.0) | 4.8, 4.9, 4.9 | 4.9 |
+| `manage_categories` | with the tag entity (#705) | 4.9, 4.9, 4.8 | 4.9 |
+| `list_entities` | with the dashboard types (#706) | 5, 4.9, 4.8 | 4.9 |
+| `manage_dashboards` | all nine actions (#707, #708) | 4.9, 4.8, 4.9 | 4.9 |
+
+The merge did not lower the score of `manage_categories`, and `manage_dashboards` is above its 4.6 target. Conciseness is 4 in all three write tools, every other dimension is 5. Coherence of the 15 tools in 3 runs: 4.8, 4.8 and 4.5, with medians disambiguation 5, naming 5, tool count 5 and completeness 4.
