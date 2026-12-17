@@ -1,6 +1,6 @@
 # Write-effect audit
 
-<!-- audited-api-version: 26.8.1 -->
+<!-- audited-api-version: 26.12.0 -->
 
 Which write tools can report success for an upstream call that completed without doing
 anything? This file is the answer, per tool, with the evidence and the date it was taken.
@@ -10,7 +10,7 @@ apart, and neither by a test. The point of a table is that the next one is found
 looking.
 
 **Read the disposition column as a claim about a specific version.** Everything here was
-established against `@actual-app/api` 26.8.1. Upstream can turn a throwing path into a
+established against `@actual-app/api` 26.12.0. Upstream can turn a throwing path into a
 silent one in any release. The staleness reminder in `.github/workflows/api-surface-drift.yml`
 reports when the installed version has moved past the audited one. That lane is
 deliberately non-blocking: see "Why the reminder cannot be a gate" below.
@@ -22,7 +22,44 @@ by matching each load-bearing upstream construct in the CONFIRMED rows against t
 source map: both `closeAccount` early returns, the zero-transaction `db.deleteAccount`, the
 `balance is non-zero` throw, the bare `db.update` in `reopenAccount`, the `deleteRule` and
 `holdForNextMonth` boolean returns, both silent payee returns, and the `calcBufferedAmount`
-clamp. All nine still hold. Anyone moving the marker again should do the same and say so
+clamp. All nine still held.
+
+**2026-12-17, 26.12.0 (#704).** The source was extracted again from the installed build (1,195
+files) and every construct below was re-read. All of them hold. Locations are under
+`loot-core/src/server/`.
+
+| Construct | Location at 26.12.0 |
+|---|---|
+| `closeAccount` returns silently on a missing or already closed account | `accounts/app.ts:620` |
+| `closeAccount` deletes an account with zero transactions | `accounts/app.ts:627` |
+| `closeAccount` throws `balance is non-zero` | `accounts/app.ts:671` |
+| `reopenAccount` is a bare `db.update` | `accounts/app.ts:708` |
+| `deleteRule` returns `false` when a schedule owns the rule | `transactions/transaction-rules.ts:236` |
+| `holdForNextMonth` returns `false` when to-budget is not positive | `budget/actions.ts:543` |
+| `calcBufferedAmount` clamps | `budget/actions.ts:38` |
+| `deletePayee` returns silently on a transfer payee | `db/index.ts:602` |
+| `mergePayees` returns silently on a transfer target and filters transfer sources | `db/index.ts:636` |
+| `deleteCategory` throws `Category with id <id> not found.` | `budget/app.ts:410` |
+| `api/transaction-update` and `api/transaction-delete` return `[]` for an unknown id | `api.ts:740`, `:756` |
+| `api/transactions-add` returns `'ok'` unconditionally | `api.ts:704` |
+| `api/account-create` ignores a caller supplied id | `api.ts:774` |
+| `api/budget-set-amount` does not validate the month | `api.ts:562` |
+| `api/budget-set-carryover` validates month and category | `api.ts:581`, `:582` |
+| `api/schedule-update` throws `Schedule <id> not found` | `api.ts:1129` |
+
+Three things moved since 26.8.1, none of which needs a new guard:
+
+- `getBudgetRange` (`budget/base.ts:27`) takes the latest month with a budgeted amount as a third
+  argument. The range still ends at least 12 months ahead, and now also 3 months after that month,
+  up to 60 months ahead. Our month guard tests membership in what `getBudgetMonths()` returns, so it
+  follows by itself.
+- `api/transaction-update` and `api/transaction-delete` now AWAIT the batch write (`api.ts:745`,
+  `:760`). Notes in the code and changelog that call the update un-awaited describe 26.10.0 and
+  earlier; the read-back after a split conversion (#489) stays, as a check rather than a wait.
+- `updateCategory` (`budget/app.ts:332`) throws on a missing or unknown group and on an update with
+  no writable field. An unknown CATEGORY id is still not checked, so our pre-check (#360) stays.
+
+Anyone moving the marker again should do the same and say so
 here, because a marker that moves without a re-check is worse than a stale one: it looks
 verified.
 
@@ -45,7 +82,7 @@ m.sources.forEach((s, i) => {
 });
 ```
 
-That yields roughly 1140 files including all of `loot-core/src/server`. Trace a tool as:
+That yields roughly 1,200 files including all of `loot-core/src/server`. Trace a tool as:
 `methods.ts` (the published signature) to `loot-core/src/server/api.ts` (the `api/*`
 handler) to the domain app (`accounts/app.ts`, `payees/app.ts`, `budget/app.ts`, ...) to
 `db/index.ts`. The base table schema is in `dist/default-db.sqlite`; later columns are in
@@ -57,11 +94,11 @@ The [API reference](https://actualbudget.org/docs/api/reference/) is authoritati
 SIGNATURES and is how the missing `transferAccountId` parameter on `actual_accounts_close`
 was found. It is NOT usable for return values or failure behaviour:
 
-| Method | Documented | Actually returns at 26.8.1 |
+| Method | Documented | Actually returns at 26.12.0 |
 |---|---|---|
 | `deleteRule` | `Promise<null>` | `boolean`, `false` when a schedule owns the rule |
 | `holdBudgetForNextMonth` | `Promise<null>` | `boolean`, `false` when to-budget is not positive |
-| `updateTransaction` | `Promise<null>` | array of updated ids, `[]` when nothing matched |
+| `updateTransaction` | `Promise<null>` | array holding only transactions changed through a transfer. `[]` is what an unknown id returns AND what most successful updates return, so it proves nothing |
 | `deleteTransaction` | `Promise<null>` | array of deleted ids, `[]` when nothing matched |
 | `addTransactions` | `Promise<id[]>` | the string `'ok'` |
 | `updatePayee` | `Promise<id>` | not an id |
@@ -112,7 +149,7 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 
 ### CONFIRMED
 
-| Tool | Upstream call | Shape | Evidence at 26.8.1 | Ticket |
+| Tool | Upstream call | Shape | Evidence (line numbers as of 26.8.1; 26.12.0 locations are in the table above) | Ticket |
 |---|---|---|---|---|
 | `actual_accounts_close` | `closeAccount` | B | `accounts/app.ts:613` early return on missing or already-closed; `:620` deletes a zero-transaction account; `transferAccountId` documented but not exposed by our schema | #357 LANDED |
 | `actual_accounts_reopen` | `reopenAccount` | C | `accounts/app.ts:702` bare `db.update`; phantom row is visible in `getAccounts()` | #358 LANDED |
@@ -126,7 +163,7 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 | `actual_budgets_hold_for_next_month` | `holdBudgetForNextMonth` | A | `budget/actions.ts` returns `false` when to-budget is not positive | #355 LANDED |
 | `actual_transactions_create` | `addTransactions` | D | `accounts/sync.ts:961` never validates `acctId`; `api.ts:552` returns `'ok'` unconditionally | #359 LANDED |
 | `actual_accounts_create` | `api/account-create` | D | `loot-core/src/server/api.ts` destructures ONLY `account.name`, `account.offbudget`, `account.closed` and `initialBalance`, then calls `account-create`, which mints its own id via `insertWithUUID`. Our schema published an optional `id` that upstream discards, so a caller supplying one got `{success:true}` plus an account under a DIFFERENT id, and a not-found from the very next `actual_accounts_get_balance`. Fixed by REMOVING the field: there is no id to honour, so typing it would only have made an unusable field look deliberate | #380 LANDED |
-| `actual_budgets_set_amount` (month) | `setBudgetAmount` | D | `api.ts:466` omits the `validateMonth` its three siblings call, and the tool's schema did not check the format either. The guard now refuses any month outside the budget's own bounds, which upstream `getBudgetRange` computes as earliest-transaction-month minus 3 to current-month plus 12. A budget with no transactions yet therefore cannot be back-filled further than 3 months, which is upstream's rule, not ours | #361 LANDED |
+| `actual_budgets_set_amount` (month) | `setBudgetAmount` | D | `api.ts:466` omits the `validateMonth` its three siblings call, and the tool's schema did not check the format either. The guard now refuses any month outside the budget's own bounds, which upstream `getBudgetRange` computes as earliest-transaction-month minus 3 to current-month plus 12, or, since 26.12.0, 3 months past the latest budgeted month when that is later (at most 60 months ahead). A budget with no transactions yet therefore cannot be back-filled further than 3 months, which is upstream's rule, not ours | #361 LANDED |
 
 ### SAFE
 
@@ -139,11 +176,11 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 | `actual_budgets_import` | fixed in #349 |
 | `actual_transactions_delete` | adapter pre-flight by id with `splits: 'all'` (#212/#305); upstream also returns `[]` |
 | `actual_transactions_merge` | adapter pre-flight of both ids with `splits: 'all'` (#514): not found, split child, different accounts and different amounts are typed refusals before the write; upstream `mergeTransactions` also throws before any write on the same cases |
-| `actual_transactions_update` | same pre-flight (#212/#305); a plain-to-split conversion is also read back after the write (#489), because upstream `api/transaction-update` does not await the batch update it starts |
+| `actual_transactions_update` | same pre-flight (#212/#305); a plain-to-split conversion is also read back after the write (#489), because up to 26.10.0 upstream `api/transaction-update` did not await the batch update it starts (it does at 26.12.0; the read-back stays as a check) |
 | `actual_categories_delete` | adapter pre-check, AND upstream throws `Category with id X not found.` |
 | `actual_category_groups_delete` | tool pre-check against `getCategoryGroups()`, which includes hidden groups when called with no argument |
 | `actual_schedules_delete` | tool pre-check against `getSchedules()`, plus constraint-error translation |
-| `actual_schedules_update` | upstream throws `Schedule X not found` (`api.ts:920`) |
+| `actual_schedules_update` | upstream throws `Schedule X not found` (`api.ts:1129`) |
 | `actual_tags_delete` | adapter pre-check against `getTags()` |
 | `actual_account_groups_update` | adapter pre-check against `getAccountGroups()`, throwing `NotFoundRefusal`, in the SAME queued operation as the write (#429) |
 | `actual_account_groups_delete` | same adapter pre-check (#429). Note the delete is not purely its own table: upstream nulls `account_group_id` on every member account first, which is why it claims no listing preservation |

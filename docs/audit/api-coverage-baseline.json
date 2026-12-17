@@ -7,6 +7,18 @@
       "issue": 515,
       "apiVersion": "26.10.0",
       "firstSeen": "2026-10-08"
+    },
+    "applyCategoryTemplate": {
+      "reason": "actual_budgets_apply_templates with categoryId already reaches the same upstream handler (budget/apply-single-template) and adds the month, category and template checks plus a re-read diff (#841). A second tool would duplicate it without the checks.",
+      "issue": 704,
+      "apiVersion": "26.12.0",
+      "firstSeen": "2026-12-03"
+    },
+    "getCategoryTemplateAmount": {
+      "reason": "A dry run that returns what one category's template would budget. No user has asked for it, and the budget automations it belongs to are still experimental here (MCP_EXPERIMENTAL=budget_automations).",
+      "issue": 704,
+      "apiVersion": "26.12.0",
+      "firstSeen": "2026-12-03"
     }
   }
 }
