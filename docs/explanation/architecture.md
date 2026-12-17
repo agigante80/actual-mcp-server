@@ -431,7 +431,7 @@ actual-mcp-server/
 ├── actual-data/                  # Budget data cache (gitignored)
 ├── logs/                         # Application logs (gitignored)
 │
-├── Dockerfile                    # Production container
+├── Dockerfile                    # Production container (stages: prod-deps, build, runtime)
 ├── docker-compose.yaml           # Docker Compose (dev/production profiles)
 ├── package.json                  # Dependencies and scripts
 ├── tsconfig.json                 # TypeScript configuration

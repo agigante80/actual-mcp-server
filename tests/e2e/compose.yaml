@@ -252,7 +252,7 @@ services:
     # lockfile and nothing in it has hasInstallScript, so --ignore-scripts skips exactly that
     # one build. Probed in this image with no toolchain: `npm ci --ignore-scripts` installs 232
     # packages in 16 s and @playwright/test loads; plain `npm ci` fails on the missing make.
-    # The server image is unaffected: its Dockerfile build stage installs python3, make and g++.
+    # The server image is unaffected: its Dockerfile prod-deps stage installs python3, make and g++.
     # tests/unit/playwright_version_drift.test.js pins this command shape.
     command: >
       sh -c "
