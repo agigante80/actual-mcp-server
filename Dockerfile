@@ -9,7 +9,9 @@ COPY package.json package-lock.json* ./
 # release gives node_modules a new layer digest and users download it all again:
 # drop the files that carry this package's version (.package-lock.json is only npm's
 # install cache) and pin the mtimes, which default to install time.
-RUN npm ci --omit=dev \
+# PYTHONHASHSEED: some node-gyp versions write better-sqlite3/build/Makefile in Python
+# set order, which is random per run unless the seed is fixed.
+RUN PYTHONHASHSEED=0 npm ci --omit=dev \
   && rm -f package.json package-lock.json node_modules/.package-lock.json \
   && find /deps -exec touch -h -d @0 {} +
 
