@@ -524,8 +524,8 @@ Widget and layout writes (#708), on `{new_page_id}` while it exists (run these a
   Expect: success; the widget is at x 1, y 40, size 5 by 3.
 
 - manage_dashboards, action: "copy_widget"
-  Input: { action: "copy_widget", widget_id: "{widget_id}", page_id: "{dash_page_id}" }
-  Expect: success; the first page has one more widget. Remove that copy again with remove_widget.
+  Input: { action: "copy_widget", widget_id: "{widget_id}", page_id: "{new_page_id}" }
+  Expect: success; the page has one more widget, with an id of its own and the same type, size and meta. It goes away with the page.
 
 - manage_dashboards, action: "remove_widget"
   Input: { action: "remove_widget", widget_id: "{widget_id}" }
