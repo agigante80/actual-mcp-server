@@ -19,6 +19,18 @@ export const DEPRECATED_TOOL_ALIASES: ReadonlyMap<string, string> = new Map([
   ['actual_budgets_setCarryover', 'actual_budgets_set_carryover'],
   ['actual_budgets_holdForNextMonth', 'actual_budgets_hold_for_next_month'],
   ['actual_budgets_resetHold', 'actual_budgets_reset_hold'],
+  // #705: a compact tool merged into another. See COMPACT_ALIAS_DETAILS for what the alias adds.
+  ['manage_tags', 'manage_categories'],
+]);
+
+/**
+ * What an alias of a COMPACT tool needs beyond a name (#705). `args` are merged into every call
+ * before any policy check, and `legacy` are the only operations the alias may reach: under
+ * MCP_TOOLS an alias selects just these, never everything its target maps to, so naming
+ * `manage_tags` cannot widen access to the category actions.
+ */
+export const COMPACT_ALIAS_DETAILS: ReadonlyMap<string, { readonly args: Readonly<Record<string, unknown>>; readonly legacy: readonly string[] }> = new Map([
+  ['manage_tags', { args: { entity: 'tag' }, legacy: ['actual_tags_create', 'actual_tags_update', 'actual_tags_delete'] }],
 ]);
 
 /** The date after which the first minor release removes the aliases. */

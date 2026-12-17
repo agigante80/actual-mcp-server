@@ -194,7 +194,7 @@ check('#841: a compact tool is destructive when ANY legacy tool it maps to is', 
 
 check('manage_accounts is open-world (bank_sync) and the other compact writers are not (#676)', () => {
   assert.strictEqual(annotationsFor('manage_accounts').openWorldHint, true);
-  for (const n of ['manage_categories', 'manage_payees', 'manage_rules', 'manage_schedules', 'manage_tags', 'manage_transactions', 'manage_budget_months', 'manage_budget_files']) assert.strictEqual(annotationsFor(n).openWorldHint, false, n);
+  for (const n of ['manage_categories', 'manage_payees', 'manage_rules', 'manage_schedules', 'manage_transactions', 'manage_budget_months', 'manage_budget_files']) assert.strictEqual(annotationsFor(n).openWorldHint, false, n);
 });
 
 check('NEGATIVE: a compact name nobody classified publishes no safety claim', () => {

@@ -14,10 +14,10 @@ import { fail, skip } from '../assert.js';
  * inside this function.
  *
  * TWO PROPERTIES OF THE TOOLS SHAPE EVERY ASSERTION BELOW, both from their descriptions:
- *   - manage_tags create is an UPSERT ON THE WORD. A fixed fixture name would silently reuse
+ *   - manage_categories (entity tag) create is an UPSERT ON THE WORD. A fixed fixture name would silently reuse
  *     a previous run's row and the create assertion would pass having created nothing, so the
  *     name is timestamped like every other module's fixture.
- *   - manage_tags delete is a SOFT delete (tombstone). Verification is therefore ABSENCE FROM
+ *   - manage_categories (entity tag) delete is a SOFT delete (tombstone). Verification is therefore ABSENCE FROM
  *     THE LIST, never an error on re-read.
  *
  * Reads from context:  (none)
@@ -69,8 +69,8 @@ export async function tagTests(client, context) {
 
     // --- create ---
     console.log(`\nCreating tag "${TAG_WORD}"...`);
-    const created = await callTool("manage_tags", {
-      action: "create",
+    const created = await callTool("manage_categories", {
+      action: "create", entity: "tag",
       tag: TAG_WORD,
       color: '#33aa33',
       description: 'Created by the MCP integration suite',
@@ -94,7 +94,7 @@ export async function tagTests(client, context) {
     // This is the property most likely to surprise a caller, and it is stated in the tool
     // description, so it is pinned here rather than assumed.
     console.log("\nRe-creating the SAME tag word (documented upsert)...");
-    const recreated = await callTool("manage_tags", { action: "create", tag: TAG_WORD });
+    const recreated = await callTool("manage_categories", { action: "create", entity: "tag", tag: TAG_WORD });
     const recreatedId = idOf(recreated);
     if (recreatedId !== tagId) {
       fail(`Upsert: expected the same id back, got ${recreatedId} (was ${tagId})`);
@@ -110,8 +110,8 @@ export async function tagTests(client, context) {
 
     // --- update ---
     console.log("\nUpdating the tag...");
-    await callTool("manage_tags", {
-      action: "update",
+    await callTool("manage_categories", {
+      action: "update", entity: "tag",
       id: tagId,
       tag: RENAMED,
       color: '#112233',
@@ -133,7 +133,7 @@ export async function tagTests(client, context) {
     // case is what proves the guard exists at all.
     console.log("\nNEGATIVE: tags_update with a non-existent id...");
     try {
-      const res = await callTool("manage_tags", { action: "update", id: NIL_UUID, tag: 'should-not-exist' });
+      const res = await callTool("manage_categories", { action: "update", entity: "tag", id: NIL_UUID, tag: 'should-not-exist' });
       fail(`Expected a not-found error, got: ${JSON.stringify(res).slice(0, 120)}`);
     } catch (err) {
       const msg = err.message || String(err);
@@ -145,7 +145,7 @@ export async function tagTests(client, context) {
     }
 
     // --- NEGATIVE (#699): a name that can never match a note, and a colour that is not hex ---
-    console.log("\nNEGATIVE: manage_tags refuses a bad name or colour...");
+    console.log("\nNEGATIVE: manage_categories entity tag refuses a bad name or colour...");
     for (const [label, args, re] of [
       ['create "#name"', { action: "create", tag: `#${TAG_WORD}-bad` }, /one word/i],
       ['create "two words"', { action: "create", tag: `${TAG_WORD} bad` }, /one word/i],
@@ -153,7 +153,7 @@ export async function tagTests(client, context) {
       ['update colour "banana"', { action: "update", id: tagId, color: 'banana' }, /6 digit hex/i],
     ]) {
       try {
-        const res = await callTool("manage_tags", args);
+        const res = await callTool("manage_categories", { entity: "tag", ...args });
         fail(`${label}: expected a refusal, got: ${JSON.stringify(res).slice(0, 120)}`);
       } catch (err) {
         const msg = err.message || String(err);
@@ -165,7 +165,7 @@ export async function tagTests(client, context) {
     // --- NEGATIVE: update with no fields (schema refine) ---
     console.log("\nNEGATIVE: tags_update with no fields to change...");
     try {
-      const res = await callTool("manage_tags", { action: "update", id: tagId });
+      const res = await callTool("manage_categories", { action: "update", entity: "tag", id: tagId });
       fail(`Expected a validation error, got: ${JSON.stringify(res).slice(0, 120)}`);
     } catch (err) {
       const msg = err.message || String(err);
@@ -179,7 +179,7 @@ export async function tagTests(client, context) {
     // --- NEGATIVE: delete a non-existent id ---
     console.log("\nNEGATIVE: tags_delete with a non-existent id...");
     try {
-      const res = await callTool("manage_tags", { action: "delete", id: NIL_UUID });
+      const res = await callTool("manage_categories", { action: "delete", entity: "tag", id: NIL_UUID });
       fail(`Expected a not-found error, got: ${JSON.stringify(res).slice(0, 120)}`);
     } catch (err) {
       const msg = err.message || String(err);
@@ -189,6 +189,24 @@ export async function tagTests(client, context) {
         fail(`Threw, but not with a not-found message: ${msg.slice(0, 120)}`);
       }
     }
+
+    // --- #705: the old manage_tags name still works as an alias that fixes entity to tag ---
+    console.log("\nThe manage_tags alias updates the tag, and refuses entity category...");
+    await callTool("manage_tags", { action: "update", id: tagId, description: 'Updated through the alias' });
+    const viaAlias = (await allTags()).find((t) => t.id === tagId);
+    if (!viaAlias || viaAlias.description !== 'Updated through the alias') {
+      fail(`manage_tags alias: the description was not updated: ${JSON.stringify(viaAlias).slice(0, 120)}`);
+    } else {
+      console.log("  ok: manage_tags alias updated the tag");
+    }
+    try {
+      const res = await callTool("manage_tags", { action: "create", entity: "category", name: `MCP-Test-alias-${TS}` });
+      fail(`manage_tags alias with entity category: expected a refusal, got: ${JSON.stringify(res).slice(0, 120)}`);
+    } catch (err) {
+      const msg = err.message || String(err);
+      if (/manage_categories/.test(msg)) console.log(`  ok: alias with entity category refused: ${msg.slice(0, 100)}`);
+      else fail(`alias refusal did not name manage_categories: ${msg.slice(0, 120)}`);
+    }
   } finally {
     // ALWAYS remove the fixture, including when an assertion above failed. The suite asserts
     // zero residue at the end of a full run, and a module that only cleans up on the happy
@@ -196,7 +214,7 @@ export async function tagTests(client, context) {
     if (tagId) {
       console.log("\nDeleting test tag...");
       try {
-        await callTool("manage_tags", { action: "delete", id: tagId });
+        await callTool("manage_categories", { action: "delete", entity: "tag", id: tagId });
         // Soft delete: verify ABSENCE from the list, not an error on read.
         const afterDelete = await allTags();
         if (afterDelete.find((t) => t.id === tagId)) {
@@ -219,7 +237,7 @@ export async function tagTests(client, context) {
         console.log(`\nCleaning up ${strays.length} tag(s) found by name (no id was captured)...`);
         for (const stray of strays) {
           try {
-            await callTool("manage_tags", { action: "delete", id: stray.id });
+            await callTool("manage_categories", { action: "delete", entity: "tag", id: stray.id });
             console.log(`  \u2713 Removed stray tag "${stray.tag}"`);
           } catch (err) {
             fail(`Could not remove stray tag "${stray.tag}": ${String(err.message || err).slice(0, 100)}`);

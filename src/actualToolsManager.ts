@@ -11,7 +11,7 @@ import { isOperationPublished, operationUnavailableError, readOnlyError, resolve
 import { COMPACT_TOOLS } from './compact/registry.js';
 import { buildCompactTool, compactLegacyNames, legacyPhrases } from './compact/dispatch.js';
 import type { CompactOperations, CompactToolSpec } from './compact/types.js';
-import { TOOL_ALIAS_REMOVAL_AFTER, resolveToolAlias } from './lib/tool-aliases.js';
+import { COMPACT_ALIAS_DETAILS, TOOL_ALIAS_REMOVAL_AFTER, resolveToolAlias } from './lib/tool-aliases.js';
 
 const toolsetLog = createModuleLogger('TOOLSETS');
 const outputLog = createModuleLogger('TOOL_OUTPUT');
@@ -319,6 +319,11 @@ class ActualToolsManager implements CompactOperations {
     // Registration is checked BEFORE publication: an unregistered name stays "not found".
     const tool = this.getTool(name);
     if (!tool) throw new UnknownToolError(name);
+    // #705: an alias of a compact tool carries arguments of its own (manage_tags is entity tag of
+    // manage_categories). Merged before the read-only and publication checks below, which then judge
+    // the resolved tool; the operations it reaches are still checked one by one by callOperation.
+    const details = name !== requestedName ? COMPACT_ALIAS_DETAILS.get(requestedName) : undefined;
+    if (details) args = this.mergeAliasArgs(requestedName, name, details.args, args, tool.inputSchema);
     // Hide AND refuse (#483): omitting a tool from tools/list is not access control.
     // Read-only first (#671): the same check callOperation makes, so the two ways into a
     // writer cannot disagree. For a published tool it never fires (the resolver hid it).
@@ -328,6 +333,31 @@ class ActualToolsManager implements CompactOperations {
       throw unavailable;
     }
     return this.execute(tool, name, args);
+  }
+
+  /**
+   * #705: the arguments of a call through a compact alias. An absent key is injected and the
+   * injected value is accepted. Another value the target's enum for that key names is refused here,
+   * naming both tools; a value outside the enum is left for the schema to refuse in its own words.
+   * Only a plain object is merged; anything else is passed on and refused by the schema as usual.
+   */
+  private mergeAliasArgs(alias: string, target: string, injected: Readonly<Record<string, unknown>>, args: unknown, schema: unknown): unknown {
+    if (args !== undefined && args !== null && (typeof args !== 'object' || Array.isArray(args))) return args;
+    const given = { ...((args ?? {}) as Record<string, unknown>) };
+    for (const [key, value] of Object.entries(injected)) {
+      const sent = given[key];
+      if (sent === undefined) {
+        given[key] = value;
+        continue;
+      }
+      if (sent === value || typeof sent !== 'string') continue;
+      const published = (z.toJSONSchema(schema as z.ZodType) as { properties?: Record<string, { enum?: unknown[] }> }).properties?.[key]?.enum ?? [];
+      if (published.includes(sent)) {
+        const error = new z.ZodError([{ code: 'custom', path: [key], message: `${alias} only takes ${key} ${String(value)}; call ${target} for ${sent}` }]);
+        throw new Error(formatZodError(error, schema));
+      }
+    }
+    return given;
   }
 
   /**

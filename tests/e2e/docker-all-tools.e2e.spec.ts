@@ -204,11 +204,11 @@ test.describe('Docker E2E - tool surface', () => {
     expect(res.content[0].text).toMatch(/Validation error/);
   });
 
-  test('a typed refusal is an isError result: manage_tags delete of an unknown id names the id', async ({ mcp }) => {
+  test('a typed refusal is an isError result: manage_categories entity tag delete of an unknown id names the id', async ({ mcp }) => {
     const ghost = '00000000-0000-4000-8000-0000000007a9';
-    const res = await mcp.raw('manage_tags', { action: 'delete', id: ghost });
+    const res = await mcp.raw('manage_categories', { action: 'delete', entity: 'tag', id: ghost });
     // If this is not an error the delete was ACCEPTED for an id that must not exist.
-    expect(res.isError, `manage_tags delete accepted the unknown id ${ghost}`).toBe(true);
+    expect(res.isError, `manage_categories entity tag delete accepted the unknown id ${ghost}`).toBe(true);
     expect(res.content[0].text).toContain(ghost);
     expect(res.content[0].text).toMatch(/not found/i);
   });
@@ -4165,10 +4165,10 @@ payee: payee.id,
     ).rejects.toThrow(/not found/i);
   });
 
-  test('manage_tags create - should create a tag', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag create - should create a tag', async ({ mcp, cleanup }) => {
     const tag = `mcp-e2e-test-tag-${uniqueSuffix()}`;
-    const data = await mcp.call('manage_tags', {
-      action: 'create',
+    const data = await mcp.call('manage_categories', {
+      action: 'create', entity: 'tag',
       tag,
       color: '#33aa33',
       description: 'Created by E2E test',
@@ -4176,35 +4176,35 @@ payee: payee.id,
     const id = typeof data === 'string' ? data : data?.id;
     expect(typeof id).toBe('string');
     cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
-      await mcp.call('manage_tags', { action: 'delete', id });
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id });
     });
 
     const tags = ((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[];
     expect(tags.find((t: any) => t?.id === id || t?.tag === tag)).toBeTruthy();
   });
 
-  test('manage_tags create - ERROR: a name with "#" or whitespace, or a non-hex colour, is refused and nothing is created (#699)', async ({ mcp }) => {
+  test('manage_categories entity tag create - ERROR: a name with "#" or whitespace, or a non-hex colour, is refused and nothing is created (#699)', async ({ mcp }) => {
     const suffix = uniqueSuffix();
     const hashy = `#mcp-e2e-bad-tag-${suffix}`;
     const spaced = `mcp-e2e bad tag ${suffix}`;
     const coloured = `mcp-e2e-bad-colour-tag-${suffix}`;
-    await expect(mcp.call('manage_tags', { action: 'create', tag: hashy })).rejects.toThrow(/tag must be one word/);
-    await expect(mcp.call('manage_tags', { action: 'create', tag: spaced })).rejects.toThrow(/tag must be one word/);
-    await expect(mcp.call('manage_tags', { action: 'create', tag: coloured, color: 'not-a-colour' })).rejects.toThrow(/6 digit hex/);
+    await expect(mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: hashy })).rejects.toThrow(/tag must be one word/);
+    await expect(mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: spaced })).rejects.toThrow(/tag must be one word/);
+    await expect(mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: coloured, color: 'not-a-colour' })).rejects.toThrow(/6 digit hex/);
     const tags = ((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[];
     expect(tags.filter((t: any) => [hashy, spaced, coloured].includes(t?.tag))).toEqual([]);
   });
 
-  test('manage_tags create - a bare repeat create keeps colour and description and returns the same id (#700)', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag create - a bare repeat create keeps colour and description and returns the same id (#700)', async ({ mcp, cleanup }) => {
     const tag = `mcp-e2e-upsert-tag-${uniqueSuffix()}`;
-    const id1 = await mcp.call('manage_tags', { action: 'create', tag, color: '#33aa33', description: 'Food' });
+    const id1 = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag, color: '#33aa33', description: 'Food' });
     expect(typeof id1).toBe('string');
     cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
-      await mcp.call('manage_tags', { action: 'delete', id: id1 });
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id1 });
     });
-    const id2 = await mcp.call('manage_tags', { action: 'create', tag });
+    const id2 = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag });
     // A create that returned another id left a second live row: register it too, so a failing run leaves no residue.
-    if (id2 !== id1) cleanup.add(CLEANUP_ORDER.tag, `tag ${tag} (second id)`, async () => { await mcp.call('manage_tags', { action: 'delete', id: id2 }); });
+    if (id2 !== id1) cleanup.add(CLEANUP_ORDER.tag, `tag ${tag} (second id)`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id2 }); });
     expect(id2).toEqual(id1);
     const tags = ((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[];
     const row = tags.find((t: any) => t?.id === id1);
@@ -4212,16 +4212,16 @@ payee: payee.id,
     expect(row?.description).toBe('Food');
   });
 
-  test('manage_tags create - a repeat create with a colour changes only the colour (#700)', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag create - a repeat create with a colour changes only the colour (#700)', async ({ mcp, cleanup }) => {
     const tag = `mcp-e2e-upsert-colour-tag-${uniqueSuffix()}`;
-    const id1 = await mcp.call('manage_tags', { action: 'create', tag, color: '#33aa33', description: 'Food' });
+    const id1 = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag, color: '#33aa33', description: 'Food' });
     expect(typeof id1).toBe('string');
     cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
-      await mcp.call('manage_tags', { action: 'delete', id: id1 });
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id1 });
     });
-    const id2 = await mcp.call('manage_tags', { action: 'create', tag, color: '#112233' });
+    const id2 = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag, color: '#112233' });
     // A create that returned another id left a second live row: register it too, so a failing run leaves no residue.
-    if (id2 !== id1) cleanup.add(CLEANUP_ORDER.tag, `tag ${tag} (second id)`, async () => { await mcp.call('manage_tags', { action: 'delete', id: id2 }); });
+    if (id2 !== id1) cleanup.add(CLEANUP_ORDER.tag, `tag ${tag} (second id)`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id2 }); });
     expect(id2).toEqual(id1);
     const tags = ((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[];
     const row = tags.find((t: any) => t?.id === id1);
@@ -4229,19 +4229,19 @@ payee: payee.id,
     expect(row?.description).toBe('Food');
   });
 
-  test('manage_tags create - a deleted name is revived with the same id and no old colour or description (#700)', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag create - a deleted name is revived with the same id and no old colour or description (#700)', async ({ mcp, cleanup }) => {
     const tag = `mcp-e2e-revive-tag-${uniqueSuffix()}`;
-    const id1 = await mcp.call('manage_tags', { action: 'create', tag, color: '#33aa33', description: 'Food' });
+    const id1 = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag, color: '#33aa33', description: 'Food' });
     expect(typeof id1).toBe('string');
     // Registered before the delete: the revived tag has the same id, and a delete of an id
     // that is already gone is swallowed so an early failure leaves nothing behind either.
     cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
-      await mcp.call('manage_tags', { action: 'delete', id: id1 }).catch(() => undefined);
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id1 }).catch(() => undefined);
     });
-    await mcp.call('manage_tags', { action: 'delete', id: id1 });
-    const id2 = await mcp.call('manage_tags', { action: 'create', tag });
+    await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id1 });
+    const id2 = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag });
     // A create that returned another id left a second live row: register it too, so a failing run leaves no residue.
-    if (id2 !== id1) cleanup.add(CLEANUP_ORDER.tag, `tag ${tag} (second id)`, async () => { await mcp.call('manage_tags', { action: 'delete', id: id2 }); });
+    if (id2 !== id1) cleanup.add(CLEANUP_ORDER.tag, `tag ${tag} (second id)`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: id2 }); });
     expect(id2).toEqual(id1);
     const tags = ((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[];
     const row = tags.find((t: any) => t?.id === id1);
@@ -4250,16 +4250,16 @@ payee: payee.id,
     expect(row?.description ?? null).toBeNull();
   });
 
-  test('manage_tags update - should update a tag', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag update - should update a tag', async ({ mcp, cleanup }) => {
     const tag = `mcp-e2e-update-tag-${uniqueSuffix()}`;
-    const tagId = await mcp.call('manage_tags', { action: 'create', tag });
+    const tagId = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag });
     expect(typeof tagId).toBe('string');
     cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
-      await mcp.call('manage_tags', { action: 'delete', id: tagId });
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: tagId });
     });
 
-    const data = await mcp.call('manage_tags', {
-      action: 'update',
+    const data = await mcp.call('manage_categories', {
+      action: 'update', entity: 'tag',
       id: tagId,
       tag: `${tag}-renamed`,
       color: '#112233',
@@ -4291,15 +4291,15 @@ payee: payee.id,
     }
   });
 
-  test('manage_tags update - ERROR: a rename onto a live tag name is refused and both tags are unchanged (#701)', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag update - ERROR: a rename onto a live tag name is refused and both tags are unchanged (#701)', async ({ mcp, cleanup }) => {
     const alpha = `mcp-e2e-conflict-a-${uniqueSuffix()}`;
     const beta = `mcp-e2e-conflict-b-${uniqueSuffix()}`;
-    const alphaId = (await mcp.call('manage_tags', { action: 'create', tag: alpha })) as string;
-    cleanup.add(CLEANUP_ORDER.tag, `tag ${alpha}`, async () => { await mcp.call('manage_tags', { action: 'delete', id: alphaId }); });
-    const betaId = (await mcp.call('manage_tags', { action: 'create', tag: beta })) as string;
-    cleanup.add(CLEANUP_ORDER.tag, `tag ${beta}`, async () => { await mcp.call('manage_tags', { action: 'delete', id: betaId }); });
+    const alphaId = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: alpha })) as string;
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${alpha}`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: alphaId }); });
+    const betaId = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: beta })) as string;
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${beta}`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: betaId }); });
 
-    const err = await mcp.call('manage_tags', { action: 'update', id: betaId, tag: alpha }).then(() => null, (e: Error) => e);
+    const err = await mcp.call('manage_categories', { action: 'update', entity: 'tag', id: betaId, tag: alpha }).then(() => null, (e: Error) => e);
     expect(err?.message).toMatch(/already exists/i);
     expect(err?.message).toContain(alpha);
     expect(err?.message).toContain(alphaId);
@@ -4310,17 +4310,17 @@ payee: payee.id,
     expect(tags.find((t: any) => t?.id === betaId)?.tag).toBe(beta);
   });
 
-  test('manage_tags update - ERROR: a rename onto a deleted tag name is refused (#701)', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag update - ERROR: a rename onto a deleted tag name is refused (#701)', async ({ mcp, cleanup }) => {
     const gamma = `mcp-e2e-conflict-g-${uniqueSuffix()}`;
     const beta = `mcp-e2e-conflict-b-${uniqueSuffix()}`;
-    const gammaId = (await mcp.call('manage_tags', { action: 'create', tag: gamma })) as string;
+    const gammaId = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: gamma })) as string;
     // Registered before the delete, so a failed delete leaves no live row; an id already gone is swallowed.
-    cleanup.add(CLEANUP_ORDER.tag, `tag ${gamma}`, async () => { await mcp.call('manage_tags', { action: 'delete', id: gammaId }).catch(() => undefined); });
-    await mcp.call('manage_tags', { action: 'delete', id: gammaId });
-    const betaId = (await mcp.call('manage_tags', { action: 'create', tag: beta })) as string;
-    cleanup.add(CLEANUP_ORDER.tag, `tag ${beta}`, async () => { await mcp.call('manage_tags', { action: 'delete', id: betaId }); });
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${gamma}`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: gammaId }).catch(() => undefined); });
+    await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: gammaId });
+    const betaId = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: beta })) as string;
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${beta}`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: betaId }); });
 
-    const err = await mcp.call('manage_tags', { action: 'update', id: betaId, tag: gamma }).then(() => null, (e: Error) => e);
+    const err = await mcp.call('manage_categories', { action: 'update', entity: 'tag', id: betaId, tag: gamma }).then(() => null, (e: Error) => e);
     expect(err?.message).toMatch(/deleted tag/i);
     expect(err?.message).toContain(gamma);
     expect(err?.message).not.toMatch(/SyncError/);
@@ -4329,28 +4329,28 @@ payee: payee.id,
     expect(tags.find((t: any) => t?.id === betaId)?.tag).toBe(beta);
   });
 
-  test('manage_tags update - a rename to a free name and a rename to its own name with a new colour both succeed (#701)', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag update - a rename to a free name and a rename to its own name with a new colour both succeed (#701)', async ({ mcp, cleanup }) => {
     const beta = `mcp-e2e-rename-b-${uniqueSuffix()}`;
     const delta = `mcp-e2e-rename-d-${uniqueSuffix()}`;
-    const id = (await mcp.call('manage_tags', { action: 'create', tag: beta, color: '#33aa33' })) as string;
-    cleanup.add(CLEANUP_ORDER.tag, `tag ${beta}`, async () => { await mcp.call('manage_tags', { action: 'delete', id }); });
+    const id = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: beta, color: '#33aa33' })) as string;
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${beta}`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id }); });
 
-    await mcp.call('manage_tags', { action: 'update', id, tag: beta, color: '#112233' });
+    await mcp.call('manage_categories', { action: 'update', entity: 'tag', id, tag: beta, color: '#112233' });
     let row = (((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[]).find((t: any) => t?.id === id);
     expect(row?.tag).toBe(beta);
     expect(row?.color).toBe('#112233');
 
-    await mcp.call('manage_tags', { action: 'update', id, tag: delta });
+    await mcp.call('manage_categories', { action: 'update', entity: 'tag', id, tag: delta });
     row = (((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[]).find((t: any) => t?.id === id);
     expect(row?.tag).toBe(delta);
   });
 
-  test('manage_tags delete - should delete a tag', async ({ mcp }) => {
+  test('manage_categories entity tag delete - should delete a tag', async ({ mcp }) => {
     const tag = `mcp-e2e-delete-tag-${uniqueSuffix()}`;
-    const tagId = await mcp.call('manage_tags', { action: 'create', tag });
+    const tagId = await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag });
     expect(typeof tagId).toBe('string');
 
-    const data = await mcp.call('manage_tags', { action: 'delete', id: tagId });
+    const data = await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id: tagId });
     expect(data?.success).toBeTruthy();
 
     const tags = ((await mcp.call('list_entities', { type: 'tag' })) ?? []) as any[];
@@ -4397,11 +4397,11 @@ payee: payee.id,
     const suffix = uniqueSuffix();
     const word = `e2etag${suffix}`;
     const renamed = `e2erenamed${suffix}`;
-    const id = (await mcp.call('manage_tags', { action: 'create', tag: word })) as string;
-    cleanup.add(CLEANUP_ORDER.tag, `tag ${word}`, async () => { await mcp.call('manage_tags', { action: 'delete', id }); });
+    const id = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag: word })) as string;
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${word}`, async () => { await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id }); });
     await mcp.call('manage_transactions', { action: 'create', account: account.id, date: today(), amount: -1600, notes: `#${word}` });
 
-    await mcp.call('manage_tags', { action: 'update', id, tag: renamed });
+    await mcp.call('manage_categories', { action: 'update', entity: 'tag', id, tag: renamed });
 
     const old = await notesSearch(mcp, account.id, `#${word}`);
     expect(old.map((t: any) => t.notes)).toEqual([`#${word}`]);
@@ -5728,34 +5728,59 @@ test.describe('Docker E2E - compact manage_payees (#676)', () => {
   });
 });
 
-test.describe('Docker E2E - compact manage_tags (#676)', () => {
+test.describe('Docker E2E - compact manage_categories entity tag (#676, #705)', () => {
   const tagsOf = async (mcp: any): Promise<any[]> => {
     const d = await mcp.call('list_entities', { type: 'tag' });
     return (Array.isArray(d) ? d : (d?.result ?? [])) as any[];
   };
 
-  test('manage_tags create, update and delete', async ({ mcp, cleanup }) => {
+  test('manage_categories entity tag create, update and delete', async ({ mcp, cleanup }) => {
     const tag = `E2E-Tag676-${uniqueSuffix()}`;
-    const id = (await mcp.call('manage_tags', { action: 'create', tag, color: '#33aa33' })) as string;
+    const id = (await mcp.call('manage_categories', { action: 'create', entity: 'tag', tag, color: '#33aa33' })) as string;
     expect(typeof id).toBe('string');
     cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
-      await mcp.call('manage_tags', { action: 'delete', id }).catch(() => undefined);
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id }).catch(() => undefined);
     });
     expect((await tagsOf(mcp)).some((t: any) => t?.id === id && t?.tag === tag)).toBe(true);
     const renamed = `${tag}-renamed`;
-    await mcp.call('manage_tags', { action: 'update', id, tag: renamed, description: 'updated by E2E' });
+    await mcp.call('manage_categories', { action: 'update', entity: 'tag', id, tag: renamed, description: 'updated by E2E' });
     const row = (await tagsOf(mcp)).find((t: any) => t?.id === id);
     expect(row?.tag).toBe(renamed);
     expect(row?.description).toBe('updated by E2E');
+    await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id });
+    expect((await tagsOf(mcp)).some((t: any) => t?.id === id)).toBe(false);
+  });
+
+  test('manage_categories entity tag - ERROR: an unknown action, a create without tag and an empty update name the problem', async ({ mcp }) => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    expect(await refusal(() => mcp.call('manage_categories', { action: 'frobnicate', entity: 'tag' }))).toMatch(/action/);
+    expect(await refusal(() => mcp.call('manage_categories', { action: 'create', entity: 'tag' }))).toMatch(/tag.*required for action: create/);
+    expect(await refusal(() => mcp.call('manage_categories', { action: 'update', entity: 'tag', id }))).toMatch(/At least one of tag, color, or description/);
+  });
+
+  // #705: manage_tags is a deprecated alias of manage_categories with entity tag. It is not listed
+  // and is not a legacy name, so it must still resolve over both transports.
+  test('manage_tags alias - creates, renames and deletes a tag with no entity argument, and is not listed', async ({ mcp, cleanup }) => {
+    const tag = `E2E-Tag705-${uniqueSuffix()}`;
+    const id = (await mcp.call('manage_tags', { action: 'create', tag })) as string;
+    expect(typeof id).toBe('string');
+    cleanup.add(CLEANUP_ORDER.tag, `tag ${tag}`, async () => {
+      await mcp.call('manage_categories', { action: 'delete', entity: 'tag', id }).catch(() => undefined);
+    });
+    expect((await tagsOf(mcp)).some((t: any) => t?.id === id && t?.tag === tag)).toBe(true);
+    await mcp.call('manage_tags', { action: 'update', entity: 'tag', id, description: 'via alias' });
+    expect((await tagsOf(mcp)).find((t: any) => t?.id === id)?.description).toBe('via alias');
     await mcp.call('manage_tags', { action: 'delete', id });
     expect((await tagsOf(mcp)).some((t: any) => t?.id === id)).toBe(false);
   });
 
-  test('manage_tags - ERROR: an unknown action, a create without tag and an empty update name the problem', async ({ mcp }) => {
-    const id = '00000000-0000-4000-8000-000000000000';
-    expect(await refusal(() => mcp.call('manage_tags', { action: 'frobnicate' }))).toMatch(/action/);
-    expect(await refusal(() => mcp.call('manage_tags', { action: 'create' }))).toMatch(/tag.*required for action: create/);
-    expect(await refusal(() => mcp.call('manage_tags', { action: 'update', id }))).toMatch(/At least one of tag, color, or description/);
+  test('manage_tags alias - ERROR: entity category is refused naming manage_categories, and no category is created', async ({ mcp }) => {
+    const name = `E2E-Alias705-${uniqueSuffix()}`;
+    const text = await refusal(() => mcp.call('manage_tags', { action: 'create', entity: 'category', name }));
+    expect(text).toMatch(/manage_tags only takes entity tag; call manage_categories for category/);
+    const cats = (await mcp.call('list_entities', { type: 'category' })) as any;
+    const list = (Array.isArray(cats) ? cats : (cats?.result ?? [])) as any[];
+    expect(list.some((c: any) => c?.name === name)).toBe(false);
   });
 });
 

@@ -126,7 +126,6 @@ const DESTRUCTIVE = new Set<string>([
   'manage_accounts',
   'manage_categories',
   'manage_payees',
-  'manage_tags',
   'manage_rules',
   'manage_schedules',
   // Compact tools (#678): manage_budget_files exports (overwrites a same-named file) and imports (#687: adds a server budget file no tool here removes, so irreversible; it replaces nothing); manage_budget_months was ADDITIVE until #841.

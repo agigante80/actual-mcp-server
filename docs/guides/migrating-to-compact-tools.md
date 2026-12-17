@@ -94,9 +94,9 @@ On `manage_accounts` and `manage_categories`, `entity` is required for `create`,
 | `actual_tags_list` | `list_entities` (`type: "tag"`) | none |
 | `actual_dashboard_pages_list` | `list_entities` (`type: "dashboard_page"`) | none |
 | `actual_dashboard_widgets_list` | `list_entities` (`type: "dashboard_widget"`) | none |
-| `actual_tags_create` | `manage_tags` (`action: "create"`) | none |
-| `actual_tags_update` | `manage_tags` (`action: "update"`) | none |
-| `actual_tags_delete` | `manage_tags` (`action: "delete"`) | none |
+| `actual_tags_create` | `manage_categories` (`action: "create"`), when `entity: "tag"` | `entity` is not forwarded |
+| `actual_tags_update` | `manage_categories` (`action: "update"`), when `entity: "tag"` | `entity` is not forwarded |
+| `actual_tags_delete` | `manage_categories` (`action: "delete"`), when `entity: "tag"` | `entity` is not forwarded |
 | `actual_notes_get` | `list_entities` (`type: "note"`) | none |
 | `actual_notes_update` | `manage_accounts` (`action: "set_note"`)<br>`manage_categories` (`action: "set_note"`)<br>`manage_payees` (`action: "set_note"`)<br>`manage_budget_months` (`action: "set_note"`) | none<br>none<br>none<br>`month` becomes `id: "budget-<month>"`, so `month: "2026-11"` is sent as `id: "budget-2026-11"` |
 | `actual_categories_get_automations` | `list_entities` (`type: "category_automations"`) | `category_id` is sent as `categoryId` |

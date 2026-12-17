@@ -23,7 +23,7 @@ Because all three prompts run in the **same chat session**, the AI retains:
 | File | Coverage | When to use |
 |------|----------|-------------|
 | [`prompt-1-smoke.txt`](./prompt-1-smoke.txt) | **Phase 1**: 9 read-only operations | Always run first. Confirms the server is up and connected. |
-| [`prompt-2-core.txt`](./prompt-2-core.txt) | **Phases 2 to 6d**: ~57 CRUD operations | Paste after Prompt 1 passes. Tests accounts, categories, payees, rules, transactions, schedules, tags. |
+| [`prompt-2-core.txt`](./prompt-2-core.txt) | **Phases 2 to 6d**: ~58 CRUD operations | Paste after Prompt 1 passes. Tests accounts, categories, payees, rules, transactions, schedules, tags. |
 | [`prompt-3-advanced.txt`](./prompt-3-advanced.txt) | **Phases 7 to 12**: ~25 operations + full cleanup | Paste after Prompt 2 passes. Tests summaries, budgets, query engine, notes, preferences, the export/import round trip, and cleans up everything. Phase 10 (session management) sits in a block marked `[legacy or all surface only: skip on compact]`. |
 
 ---
@@ -58,7 +58,7 @@ Because all three prompts run in the **same chat session**, the AI retains:
 | 5b | Prompt 2 | 4 | Batch update, uncategorized, rules upsert, rules batch (#485) |
 | 6 | Prompt 2 | 12 | Transaction CRUD + search + splits (#305) + transfers (#451): `manage_transactions`, `search_transactions` |
 | 6b | Prompt 2 | 5 | Schedule CRUD + upcoming dates (#479): `manage_schedules` |
-| 6c | Prompt 2 | 7 | Tag CRUD (#184, covered here since #451): `manage_tags`; tagging through notes and the substring notes search (#702): `manage_transactions`, `search_transactions` |
+| 6c | Prompt 2 | 8 | Tag CRUD (#184, covered here since #451; #705): `manage_categories` with entity tag, and the `manage_tags` alias; tagging through notes and the substring notes search (#702): `manage_transactions`, `search_transactions` |
 | 6d | Prompt 2 | 3 | Dashboard reads (#706): `list_entities` types dashboard_page and dashboard_widget, and the unknown page refusal |
 | 7 | Prompt 3 | 5 | `summarize_transactions` reports by_category, by_payee, grouped, account_flow, recurring (#451) |
 | 8 | Prompt 3 | 13 | Budget management: `manage_budget_months`, `manage_budget_files`, `list_budget_months`; experimental `manage_budget_months` actions `apply_templates` and `run_cleanup` (#841, negatives only, skipped unless MCP_EXPERIMENTAL names budget_automations) |
@@ -70,7 +70,7 @@ Because all three prompts run in the **same chat session**, the AI retains:
 | 11 | Prompt 3 |  | Concurrency (optional, skipped by default) |
 | 12 | Prompt 3 |  | Full cleanup |
 
-**Total: 95 tools across 3 prompts**
+**Total: 96 tools across 3 prompts**
 
 The 91 nominal operations include the 2 session operations of Phase 10. On the compact surface that
 block is skipped, so a compact run reaches at most 89.
@@ -87,7 +87,7 @@ All test data created by the AI follows the `MCP-{Type}-{TS}` pattern (e.g. `MCP
 
 When adding a new MCP operation, update the appropriate prompt file to include it:
 - Determine which phase it belongs to (by domain: see table above)
-- Name the compact tool and its selector value together on one prompt line (for example `manage_tags, action: "create"`). The completeness guard fails if any (tool, selector value) pair of a compact tool is missing from the prompts, and fails if a prompt names a legacy `actual_*` tool (only the two session tools inside the marked Phase 10 block are exempt)
+- Name the compact tool and its selector value together on one prompt line (for example `manage_categories, action: "create"`). The completeness guard fails if any (tool, selector value) pair of a compact tool is missing from the prompts, and fails if a prompt names a legacy `actual_*` tool (only the two session tools inside the marked Phase 10 block are exempt)
 - Add both a **positive** and a **negative** test scenario
 - Update the phase header operation count in the prompt file and keep the tally lines consistent: each `Total` line must equal the sum of the `Phase ... X / n` lines above it, and the Total in this README must equal the sum of the Phase Overview rows
 - Update the total in this README (Phase Overview table above)

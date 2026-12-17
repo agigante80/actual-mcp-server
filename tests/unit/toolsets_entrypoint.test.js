@@ -168,7 +168,7 @@ await check('stdio: legacy surface, MCP_READ_ONLY=true lists no write-capable to
   assert.ok(/MCP_READ_ONLY/.test(text), `the refusal must name MCP_READ_ONLY, got: ${text}`);
 });
 
-await check('stdio: unset settings publish the 15 compact tools (the default flipped in #680)', async () => {
+await check('stdio: unset settings publish the 14 compact tools (the default flipped in #680)', async () => {
   const res = await stdioSession({}, [INIT, INITIALIZED, LIST]);
   assert.deepStrictEqual(res.get(2).result.tools.map((t) => t.name), COMPACT_NAMES);
 });
@@ -239,7 +239,7 @@ await check('an invalid MCP_TOOL_SURFACE value exits 1, naming the variable and 
 await check('MCP_TOOL_SURFACE=compact publishes exactly the compact tools over stdio, with annotations and titles (#672)', async () => {
   const res = await stdioSession({ MCP_TOOL_SURFACE: 'compact' }, [INIT, INITIALIZED, LIST]);
   const tools = res.get(2).result.tools;
-  assert.deepStrictEqual(tools.map((t) => t.name), ['get_context', 'list_entities', 'search_transactions', 'summarize_transactions', 'list_budget_months', 'run_query', 'manage_transactions', 'manage_accounts', 'manage_categories', 'manage_payees', 'manage_tags', 'manage_rules', 'manage_schedules', 'manage_budget_months', 'manage_budget_files']);
+  assert.deepStrictEqual(tools.map((t) => t.name), ['get_context', 'list_entities', 'search_transactions', 'summarize_transactions', 'list_budget_months', 'run_query', 'manage_transactions', 'manage_accounts', 'manage_categories', 'manage_payees', 'manage_rules', 'manage_schedules', 'manage_budget_months', 'manage_budget_files']);
   for (const t of tools) {
     assert.strictEqual(t.annotations.readOnlyHint, !t.name.startsWith('manage_'), `${t.name} readOnlyHint (the manage_ tools write, #675, #676)`);
     assert.ok(typeof t.title === 'string' && t.title.length > 0, `${t.name} title`);
@@ -255,7 +255,7 @@ await check('MCP_TOOL_SURFACE=compact under MCP_READ_ONLY=true publishes every c
 await check('NEGATIVE: the default surface does not list the legacy tools (#680), and legacy does not list the compact ones (#672)', async () => {
   const dflt = (await stdioSession({}, [INIT, INITIALIZED, LIST])).get(2).result.tools.map((t) => t.name);
   assert.ok(dflt.every((n) => !n.startsWith('actual_')), 'the default publishes no actual_ tool');
-  assert.strictEqual(dflt.length, 15);
+  assert.strictEqual(dflt.length, 14);
   const legacy = (await stdioSession(LEGACY, [INIT, INITIALIZED, LIST])).get(2).result.tools.map((t) => t.name);
   assert.ok(!legacy.includes('get_context') && !legacy.includes('list_entities'));
   assert.strictEqual(legacy.length, 87);
@@ -307,7 +307,7 @@ await check('http: legacy surface, the no-session tools/list path returns the fi
   sameSet(await httpList({ ...LEGACY, MCP_TOOLSETS: 'chat' }), PRESETS.chat);
 });
 
-await check('http: the default surface lists the 15 compact tools on the no-session path (#680)', async () => {
+await check('http: the default surface lists the 14 compact tools on the no-session path (#680)', async () => {
   assert.deepStrictEqual(await httpList({}), COMPACT_NAMES);
 });
 

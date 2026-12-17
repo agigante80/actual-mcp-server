@@ -4,7 +4,7 @@
 // flip, because that code published the 87 legacy tools when the variable was unset.
 //
 // What this proves, and why each part exists:
-//   - the three surfaces list what they promise (15 compact, 87 legacy, both), and the default
+//   - the three surfaces list what they promise (14 compact, 87 legacy, both), and the default
 //     is read from the REAL built entrypoint with the variable unset, not from a parameter;
 //   - MCP_TOOLSETS=chat and MCP_TOOLS work in compact names (ticket decisions R1, R2): the chat
 //     preset lists six tools, and each ACTION stays refused per legacy operation, naming the
@@ -118,10 +118,10 @@ function runToExit(extra) {
   });
 }
 
-await check('the built entrypoint with MCP_TOOL_SURFACE unset lists exactly the 15 compact tools, none prefixed actual_', async () => {
+await check('the built entrypoint with MCP_TOOL_SURFACE unset lists exactly the 14 compact tools, none prefixed actual_', async () => {
   const names = await stdioList({});
   assert.deepStrictEqual(names, COMPACT_NAMES);
-  assert.strictEqual(names.length, 15);
+  assert.strictEqual(names.length, 14);
   assert.ok(names.every((n) => !n.startsWith('actual_')));
 });
 
@@ -153,7 +153,7 @@ await check('the config schema default for MCP_TOOL_SURFACE is compact', async (
   assert.strictEqual(r.data.MCP_TOOL_SURFACE, 'compact');
 });
 
-await check('compact lists the 15 compact tools, legacy lists 87, all lists both (102)', async () => {
+await check('compact lists the 14 compact tools, legacy lists 87, all lists both (101)', async () => {
   await init({ surface: 'compact' });
   assert.deepStrictEqual(manager.getPublishedToolNames(), COMPACT_NAMES);
   await init({ surface: 'legacy' });
@@ -162,7 +162,7 @@ await check('compact lists the 15 compact tools, legacy lists 87, all lists both
   assert.ok(legacy.every((n) => n.startsWith('actual_')));
   await init({ surface: 'all' });
   const all = manager.getPublishedToolNames();
-  assert.strictEqual(all.length, 102);
+  assert.strictEqual(all.length, 101);
   sameSet(all, [...legacy, ...COMPACT_NAMES]);
 });
 
@@ -176,7 +176,7 @@ await check('MCP_TOOLSETS=chat under compact lists exactly the six compact chat 
 await check('NEGATIVE: the chat list does not carry the tools whose every action is outside the preset', async () => {
   await init({ surface: 'compact', toolsets: 'chat' });
   const names = manager.getPublishedToolNames();
-  for (const n of ['manage_accounts', 'manage_categories', 'manage_payees', 'manage_tags', 'manage_schedules', 'manage_budget_files', 'list_entities']) {
+  for (const n of ['manage_accounts', 'manage_categories', 'manage_payees', 'manage_schedules', 'manage_budget_files', 'list_entities']) {
     assert.ok(!names.includes(n), `${n} must not be listed under chat`);
   }
 });
