@@ -115,6 +115,12 @@ agigante80/actual-mcp-server:latest
 agigante80/actual-mcp-server:X.Y.Z
 ```
 
+### Image layers and update size
+
+The image holds production dependencies only. They sit in a layer of their own that stays byte-identical while the production dependencies and the Node base image are unchanged, so `docker pull` then fetches only the small application layers. A dependency update downloads the `node_modules` layer again, and a new Node base image downloads the base layers again.
+
+Building the image yourself needs BuildKit (the default builder since Docker Engine 23.0), because the `Dockerfile` uses `COPY --link`.
+
 ### Production docker run
 
 Create `.env` with the Quick Start token block above and fill in the Actual settings (`ACTUAL_SERVER_URL=https://actual.yourdomain.com`, for example). Secrets stay in `.env`; only non-secret settings go on the command line. The port is bound to `127.0.0.1` for a reverse proxy on the same host:
