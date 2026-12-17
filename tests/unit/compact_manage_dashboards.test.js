@@ -66,6 +66,17 @@ await check('the legacy return value comes back unchanged', async () => {
   reply = (n) => ({ from: n });
 });
 
+await check('the text names list_entities only when the surface publishes it', async () => {
+  const open = (toolsets) => manager.initialize({ toolsets, tools: '', readOnly: false, surface: 'compact' });
+  await open('structure');
+  const narrowed = manager.getTool('manage_dashboards').description;
+  assert.ok(!manager.getPublishedToolNames().includes('list_entities') && !narrowed.includes('list_entities'), narrowed);
+  await open('all');
+  const full = manager.getTool('manage_dashboards').description;
+  assert.strictEqual(full.replace('To read pages and widgets use list_entities with type dashboard_page or dashboard_widget. ', ''), narrowed);
+  assert.notStrictEqual(full, narrowed);
+});
+
 await check('NEGATIVE: unknown action lists the four values', () => refused({ action: 'frobnicate' }, /action.*create_page.*rename_page.*delete_page.*reset_page/));
 await check('NEGATIVE: a missing selector is refused naming action', () => refused({}, /action/));
 await check('NEGATIVE: missing keys are refused per action', async () => {

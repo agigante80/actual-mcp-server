@@ -66,7 +66,7 @@ These notes are copied from [explanation/security-and-privacy.md](../explanation
 
 ### `manage_tags` is now `manage_categories` with `entity: "tag"` (#705)
 
-The compact tool `manage_tags` is merged into `manage_categories`: a tag is `entity: "tag"` with the same `action` values and fields. The old name stays callable as a deprecated alias that supplies `entity: "tag"` for you; it is not listed in `tools/list`, the first call per process logs a warning, and `entity: "category"` or `"category_group"` through it is refused naming `manage_categories`. A client that reads `tools/list` must call `manage_categories` instead. `MCP_TOOLS=manage_tags` under the compact surface still works, selects only the three tag operations, and logs the same warning at startup; under the legacy surface it is refused as a compact name.
+The compact tool `manage_tags` is merged into `manage_categories`: a tag is `entity: "tag"` with the same `action` values and fields. The old name stays callable as a deprecated alias that supplies `entity: "tag"` for you; it is not listed in `tools/list`, the first call per process logs a warning, and `entity: "category"` or `"category_group"` through it is refused naming `manage_categories`. A client that reads `tools/list` must call `manage_categories` instead. `MCP_TOOLS=manage_tags` under the compact surface still works, selects only the three tag operations, and logs the same warning at startup; under the legacy surface it is refused as a compact name. An explicit `MCP_TOOLS=manage_categories` grant now also enables tag create, update and delete: if a deployment lists that name to allow category changes only, review it before upgrading.
 
 ### The default tool surface is compact (#680)
 

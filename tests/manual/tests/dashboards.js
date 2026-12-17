@@ -69,13 +69,17 @@ export async function dashboardTests(client, _context) {
   // ---- #707: page writes, on a page this test creates ----
   console.log("\nmanage_dashboards create_page...");
   const created = await callTool("manage_dashboards", { action: "create_page", name: "MCP test page" });
-  const newId = created?.result?.id ?? created?.id;
-  if (typeof newId !== 'string' || created?.result?.success !== true) {
-    fail(`create_page: expected { result: { id, success } }, got ${JSON.stringify(created).slice(0, 160)}`);
+  const page = created?.result ?? created; // callTool already unwraps { result }
+  const newId = page?.id;
+  if (typeof newId !== 'string') {
+    fail(`create_page: expected an id, got ${JSON.stringify(created).slice(0, 160)}`);
     return;
   }
-  console.log(`  \u2713 created page ${newId}`);
+  // From here the page exists, so every check sits inside the try and the finally removes it.
   try {
+    if (page.success !== true) fail(`create_page: expected success true, got ${JSON.stringify(created).slice(0, 160)}`);
+    else console.log(`  \u2713 created page ${newId}`);
+
     const afterCreate = rows(await callTool("list_entities", { type: "dashboard_page" }));
     if (afterCreate.length !== pages.length + 1 || !afterCreate.some((p) => p.id === newId && p.name === "MCP test page")) {
       fail(`create_page: the new page is not listed (${afterCreate.length} pages)`);
