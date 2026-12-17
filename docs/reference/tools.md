@@ -96,7 +96,7 @@ A category takes its group's `is_income` when none is given (a category created 
 | Tool | Description |
 |------|-------------|
 | `actual_dashboard_pages_list` | List the dashboard pages (id, name, sort_order) in display order (#706). Read only; needs `@actual-app/api` 26.12.0 or later |
-| `actual_dashboard_widgets_list` | List dashboard widgets (id, type, position, size, meta, dashboard_page_id). With `page_id` only that page's widgets; an unknown page is refused as not found rather than answered with an empty list. `meta` can be large, so pass `page_id` |
+| `actual_dashboard_widgets_list` | List dashboard widgets (id, type, x, y, width, height, meta, dashboard_page_id). With `page_id` only that page's widgets; an unknown page is refused as not found rather than answered with an empty list. `meta` can be large, so pass `page_id` |
 
 ## Tags
 

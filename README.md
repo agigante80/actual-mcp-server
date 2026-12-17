@@ -124,7 +124,7 @@ npx actual-mcp-server --http
 ## Verify your setup
 
 1. In a new conversation in your client, ask: "List my Actual Budget accounts and their balances." You should get your accounts back.
-2. Over HTTP, `tools/list` should return **15 tools over 91 operations** (the default compact surface; 85 is the legacy surface under `MCP_TOOL_SURFACE=legacy`). The count comes from that HTTP check: the stdio `initialize` probe lists no tools.
+2. Over HTTP, `tools/list` should return **15 tools over 91 operations** (the default compact surface; under `MCP_TOOL_SURFACE=legacy` it returns the `actual_*` tools instead, so the number is much higher). The count comes from that HTTP check: the stdio `initialize` probe lists no tools.
 3. For a stdio client, check the server by hand before blaming the client: send one `initialize` request and look for `serverInfo` in the reply. The command is in [verify your setup](docs/guides/clients/README.md#verify) in the client guide.
 
 ## Under the hood
@@ -182,7 +182,7 @@ Amounts are integer cents and dates are `YYYY-MM-DD` strings. Each tool takes an
 
 ### Reducing the tool surface
 
-By default the server serves 15 tools over 91 operations (the compact surface, `MCP_TOOL_SURFACE=compact`). Set `MCP_TOOL_SURFACE=legacy` to publish the 85 `actual_*` tools instead; the toolset names and counts in the table below are operations, and a compact tool is listed when at least one operation behind it is selected. A call to an operation a toolset leaves out is refused naming `MCP_TOOLSETS`. A tool that is not published is also refused if a client calls it by name. Four experimental operations need `MCP_EXPERIMENTAL=budget_automations`.
+By default the server serves 15 tools over 91 operations (the compact surface, `MCP_TOOL_SURFACE=compact`). Set `MCP_TOOL_SURFACE=legacy` to publish the `actual_*` tools instead, one per operation; the toolset names and counts in the table below are operations, and a compact tool is listed when at least one operation behind it is selected. A call to an operation a toolset leaves out is refused naming `MCP_TOOLSETS`. A tool that is not published is also refused if a client calls it by name. Four experimental operations need `MCP_EXPERIMENTAL=budget_automations`.
 
 <!-- BEGIN GENERATED: tools-summary -->
 <!-- Generated from dist/src/lib/toolsets.js by `npm run docs:gen`. Do not edit. -->
