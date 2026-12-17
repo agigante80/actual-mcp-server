@@ -56,7 +56,7 @@ export const accountTransactionsCall = (accountId) => ['search_transactions', { 
 /** Delete and close calls, by kind. Each returns [toolName, args]. */
 export const REMOVE = {
   transaction: (id) => ['manage_transactions', { action: 'delete', id }],
-  tag: (id) => ['manage_tags', { action: 'delete', id }],
+  tag: (id) => ['manage_categories', { action: 'delete', entity: 'tag', id }],
   rule: (id) => ['manage_rules', { action: 'delete', id }],
   schedule: (id) => ['manage_schedules', { action: 'delete', id }],
   payee: (id) => ['manage_payees', { action: 'delete', id }],

@@ -331,7 +331,7 @@ check('SELF-CHECK: the guard can actually fail', () => {
     if (surface.find(ghostPair)) fail(`pair surface "${surface.id}" claims a nonexistent pair is present`);
   }
   // A real tool with an action nobody calls must also be rejected: the action is part of the key.
-  const wrongAction = { tool: 'manage_tags', selector: 'action', action: 'no_such_action_xyz', isDefault: false };
+  const wrongAction = { tool: 'manage_categories', selector: 'action', action: 'no_such_action_xyz', isDefault: false };
   for (const surface of PAIR_SURFACES) {
     if (surface.find(wrongAction)) fail(`pair surface "${surface.id}" accepts a made-up action`);
   }

@@ -173,18 +173,18 @@ await check('published schema: flat, action required, no oneOf or anyOf, every p
   }
 });
 await check('description: Returns, every action, DESTRUCTIVE, no legacy name', () => {
-  for (const w of ['Returns', 'list_entities', 'create:', 'update:', 'delete:', 'set_note:', 'DESTRUCTIVE', 'category_group']) assert.ok(spec.description.includes(w), w);
+  for (const w of ['Returns', 'list_entities', 'create:', 'update:', 'delete:', 'set_note', 'DESTRUCTIVE', 'category_group']) assert.ok(spec.description.includes(w), w);
   assert.ok(!/actual_/.test(spec.description));
 });
 await check('#764: description says a category takes its group is_income and a move needs both', () => {
   assert.ok(spec.description.includes('takes is_income from that group (a different is_income is refused)'));
-  assert.ok(spec.description.includes('moving a category to a group with the other is_income needs both'));
+  assert.ok(spec.description.includes('moving to a group with the other is_income needs both'));
 });
 await check('annotations: destructive write tool, hints only', () => {
   assert.deepStrictEqual(annotationsFor('manage_categories'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
 });
 await check('compactLegacyNames covers the targets, all write-capable', () => {
-  assert.deepStrictEqual([...compactLegacyNames(spec)].sort(), ['actual_categories_create','actual_categories_delete','actual_categories_set_automations','actual_categories_update','actual_category_groups_create','actual_category_groups_delete','actual_category_groups_update','actual_notes_update']);
+  assert.deepStrictEqual([...compactLegacyNames(spec)].sort(), ['actual_categories_create','actual_categories_delete','actual_categories_set_automations','actual_categories_update','actual_category_groups_create','actual_category_groups_delete','actual_category_groups_update','actual_notes_update','actual_tags_create','actual_tags_delete','actual_tags_update']);
   for (const n of compactLegacyNames(spec)) assert.ok(WRITE_CAPABLE.has(n), n);
 });
 
@@ -223,6 +223,120 @@ await check('#842 U15: with set_automations unpublished the description names no
   const on = spec.describeFor({ hasAction: () => true, hasTool: () => true });
   assert.strictEqual(on, spec.description);
   assert.ok(on.includes('set_automations (experimental)'));
+});
+
+// ---- #705: entity tag (folded in from compact_manage_tags.test.js, each check kept) ----
+
+await check('tag: create forwards tag, color and description', async () => {
+  await expectCall({ action: 'create', entity: 'tag', tag: 't', color: '#112233' }, 'actual_tags_create', { tag: 't', color: '#112233' });
+  await expectCall({ action: 'create', entity: 'tag', tag: 't', description: 'd' }, 'actual_tags_create', { tag: 't', description: 'd' });
+  await expectCall({ action: 'create', entity: 'tag', tag: 't' }, 'actual_tags_create', { tag: 't' });
+});
+await check('tag: update forwards flat fields, no wrapper', async () => {
+  await expectCall({ action: 'update', entity: 'tag', id: U1, description: 'd' }, 'actual_tags_update', { id: U1, description: 'd' });
+  await expectCall({ action: 'update', entity: 'tag', id: U1, tag: 'n', color: '#000000', description: 'e' }, 'actual_tags_update', { id: U1, tag: 'n', color: '#000000', description: 'e' });
+});
+await check('tag: delete forwards id', () => expectCall({ action: 'delete', entity: 'tag', id: U1 }, 'actual_tags_delete', { id: U1 }));
+await check('tag: the legacy return value comes back unchanged', async () => {
+  reply = () => ({ result: { success: true } });
+  assert.deepStrictEqual(await run({ action: 'delete', entity: 'tag', id: U1 }), { result: { success: true } });
+  reply = (n) => ({ from: n });
+});
+
+// ---- refusals: nothing is called ----
+
+await check('NEGATIVE: tag: unknown action lists the actions', () => refused({ action: 'frobnicate' }, /action.*create.*update.*delete/));
+await check('NEGATIVE: tag: a missing selector is refused naming action', () => refused({ entity: 'tag' }, /action/));
+await check('NEGATIVE: tag: create without tag is refused with tag: required for action: create', () =>
+  refused({ action: 'create', entity: 'tag' }, /tag.*required for action: create/));
+await check('NEGATIVE: tag: delete or update without id is refused', async () => {
+  await refused({ action: 'delete', entity: 'tag' }, /id.*required for action: delete/);
+  await refused({ action: 'update', entity: 'tag', tag: 'x' }, /id.*required for action: update/);
+});
+await check('NEGATIVE: tag: delete with color names color as valid only for create, update', () =>
+  refused({ action: 'delete', entity: 'tag', id: U1, color: '#000000' }, /color.*not valid for action: delete; valid only for action: create, update/));
+await check('NEGATIVE: tag: create with id is refused', () => refused({ action: 'create', entity: 'tag', tag: 't', id: U1 }, /id.*not valid for action: create/));
+await check('NEGATIVE: tag: update with only id is refused with the legacy message and calls nothing', () =>
+  refused({ action: 'update', entity: 'tag', id: U1 }, /At least one of tag, color, or description must be provided/));
+await check('NEGATIVE: tag: malformed id and empty tag are refused', async () => {
+  await refused({ action: 'delete', entity: 'tag', id: 'nope' }, /Invalid tag ID format/);
+  await refused({ action: 'update', entity: 'tag', id: 'nope', tag: 'x' }, /Invalid tag ID format/);
+  await refused({ action: 'create', entity: 'tag', tag: '' }, /tag must be one word/);
+  await refused({ action: 'update', entity: 'tag', id: U1, tag: '' }, /tag must be one word/);
+});
+// #699: a tag is the `#word` in a note, so a name with "#" or whitespace can never match one.
+await check('tag: NEGATIVE (#699): a name with "#" or whitespace is refused on create and update, calling nothing', async () => {
+  for (const bad of ['#hashy', 'mid#dle', 'two words', ' lead', 'trail ', '  padded  ', 'tab\tbed', 'new\nline']) {
+    await refused({ action: 'create', entity: 'tag', tag: bad }, /tag must be one word/);
+    await refused({ action: 'update', entity: 'tag', id: U1, tag: bad }, /tag must be one word/);
+  }
+});
+await check('tag: NEGATIVE (#699): a colour that is not 6 digit hex is refused on create and update, calling nothing', async () => {
+  for (const bad of ['not-a-colour', 'red', '33aa33', '#abc', '#ABCD', '#12345', '#1234567', '#33AA33ff', '#gggggg', '', ' #33aa33']) {
+    await refused({ action: 'create', entity: 'tag', tag: 't', color: bad }, /color must be a 6 digit hex colour/);
+    await refused({ action: 'update', entity: 'tag', id: U1, color: bad }, /color must be a 6 digit hex colour/);
+  }
+});
+await check('POSITIVE tag (#699): one-word names of any other shape and 6 digit hex in either case passes', async () => {
+  for (const good of ['groceries', 'Caf\u00e9', 'a-b_c.d/e', '2026', '\u65c5\u884c']) {
+    await expectCall({ action: 'create', entity: 'tag', tag: good }, 'actual_tags_create', { tag: good });
+  }
+  for (const good of ['#33aa33', '#33AA33', '#AbCdEf']) {
+    await expectCall({ action: 'update', entity: 'tag', id: U1, color: good }, 'actual_tags_update', { id: U1, color: good });
+  }
+});
+await check('POSITIVE tag (#699): delete and an update without a tag field pass (the name stays optional)', async () => {
+  await expectCall({ action: 'delete', entity: 'tag', id: U1 }, 'actual_tags_delete', { id: U1 });
+  await expectCall({ action: 'update', entity: 'tag', id: U1, description: 'd' }, 'actual_tags_update', { id: U1, description: 'd' });
+});
+await check('NEGATIVE: tag: null is refused for every field', async () => {
+  await refused({ action: 'create', entity: 'tag', tag: 't', color: null }, /color/);
+  await refused({ action: 'update', entity: 'tag', id: U1, description: null }, /description/);
+});
+
+
+await check('NEGATIVE: entity tag without an action is refused, and entity tag with set_note is refused as not valid for the action', async () => {
+  await refused({ entity: 'tag', tag: 't' }, /action/);
+  await refused({ action: 'set_note', entity: 'tag', id: U1, note: 'x' }, /entity.*not valid for action: set_note/);
+});
+await check('NEGATIVE: tag fields on a category or group create are refused, so a tag route never fires by accident', async () => {
+  await refused({ action: 'create', entity: 'category', name: 'Food', group_id: U1, is_income: false, tag: 't' }, /tag.*cannot be used with the other fields given for action: create/);
+  await refused({ action: 'create', entity: 'category_group', name: 'G', color: '#112233' }, /color/);
+});
+await check('tag: the tag routes reach only the three tag legacy tools, all write-capable', () => {
+  for (const n of ['actual_tags_create', 'actual_tags_update', 'actual_tags_delete']) {
+    assert.ok(compactLegacyNames(spec).has ? compactLegacyNames(spec).has(n) : [...compactLegacyNames(spec)].includes(n), n);
+    assert.ok(WRITE_CAPABLE.has(n), n);
+  }
+});
+await check('tag: read-only refuses a valid tag call with MCP_READ_ONLY and runs nothing', async () => {
+  await manager.initialize({ toolsets: 'all', tools: '', readOnly: true, surface: 'compact' }, COMPACT_TOOLS);
+  const legacy = manager.getTool('actual_tags_delete');
+  const original = legacy.call;
+  let ran = 0;
+  legacy.call = async () => { ran++; return { success: true }; };
+  try {
+    let e;
+    try { await manager.callTool('manage_categories', { action: 'delete', entity: 'tag', id: U1 }); } catch (x) { e = x; }
+    assert.ok(e instanceof ToolUnavailableError && e.setting === 'MCP_READ_ONLY', String(e));
+    assert.strictEqual(ran, 0);
+  } finally { legacy.call = original; }
+});
+await check('tag: published schema carries the tag fields typed and described, one shared object per key', () => {
+  const props = z.toJSONSchema(tool.inputSchema).properties;
+  assert.deepStrictEqual(props.entity.enum, ['category', 'category_group', 'tag']);
+  for (const k of ['tag', 'color', 'description', 'id']) {
+    assert.ok(props[k] && props[k].description && props[k].type, `${k} must be typed and described`);
+  }
+});
+await check('#702: the description says a tag is the #word in transaction notes, and never offers to assign one', () => {
+  for (const w of ['#word', 'notes', 'manage_transactions', 'rename does not change notes']) assert.ok(spec.description.includes(w), w);
+  assert.ok(!/\b(assign|attach)\w*\b/i.test(spec.description), 'no assign or attach wording');
+  const props = z.toJSONSchema(tool.inputSchema).properties;
+  assert.ok(!('transaction_id' in props) && !('transaction' in props), 'no field takes a transaction');
+});
+await check('tag: description names create, update and delete for a tag and the tag return shape', () => {
+  for (const w of ['entity tag', 'DESTRUCTIVE', 'Returns', 'list_entities']) assert.ok(spec.description.includes(w), w);
 });
 
 console.log(`\n[compact-manage-categories] Results: ${passed} passed, ${failed} failed`);

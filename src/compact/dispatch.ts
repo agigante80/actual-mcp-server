@@ -269,7 +269,7 @@ export async function dispatchCompact(
       const open = isAvailable && row ? (row.routes ?? []).filter((r) => isAvailable(r.legacy)) : [];
       err.message =
         open.length > 0 && row && !isAvailable?.(row.legacy)
-          ? `${err.message} Only the ${chosen} call that sets ${open.map((r) => r.triggers.join(' or ')).join(' or ')} is enabled.`
+          ? `${err.message} Only the ${chosen} call that sets ${open.map((r) => r.phrase ?? r.triggers.join(' or ')).join(' or ')} is enabled.`
           : `${err.message} Enabled actions: ${listed.join(', ')}.`;
     }
     throw err;

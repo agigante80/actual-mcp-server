@@ -115,7 +115,7 @@ await check('NEGATIVE: a build row without a note fails naming the row', () => {
 });
 
 await check('NEGATIVE: a note for no build row fails naming the note', () => {
-  assert.throws(() => render({ notes: { ...migration.BUILD_NOTES, 'manage_tags.create': 'stale' } }), /manage_tags\.create names no build row/);
+  assert.throws(() => render({ notes: { ...migration.BUILD_NOTES, 'manage_nothing.create': 'stale' } }), /manage_nothing\.create names no build row/);
 });
 
 await check('NEGATIVE: a stale block makes check() report it', async () => {

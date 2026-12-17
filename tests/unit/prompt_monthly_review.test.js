@@ -53,7 +53,7 @@ await check('requiredTools is exactly the four read tools', () => {
 await check('every compact tool name in the text is required; no manage_, no dash, no decimal dollars', () => {
   const text = render({ month: '2026-10' });
   const compact = [...manager.getCompactToolNames()];
-  assert.ok(compact.length >= 15);
+  assert.ok(compact.length >= 14);
   const tokens = text.match(/[a-z_]+/g);
   for (const t of tokens) {
     if (compact.includes(t)) assert.ok(def.requiredTools.includes(t), `${t} is named but not required`);

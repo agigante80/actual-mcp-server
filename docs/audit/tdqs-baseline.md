@@ -440,3 +440,21 @@ The "Read-only" sentence removal (#713) is on `develop` and is not in this relea
 `manage_rules` is now 14 lines (longest 216 characters) with one line per condition field group and one per action. The text is unchanged: with newlines replaced by spaces it equals the previous description character for character. Published size: compact 42,809 to 42,823 bytes.
 
 Reopen the ten-tool question only if a later reading shows Conciseness rising on the laid-out tools by more than the 0.4 scorer noise.
+
+## manage_tags merged into manage_categories (#705)
+
+`manage_tags` (last read 4.6 to 4.9, mean 4.8) is gone as a listed tool: its three actions are `entity: "tag"` of `manage_categories`, and the old name stays a deprecated alias that is never listed. The merged `manage_categories` description carries the tag clauses and the shorter parameter text below. No scorer was run for this change: the user runs the TDQS scorer, so the merged tool has no reading yet and the numbers above are stale for both tools.
+
+Wording cut from `manage_categories` to fit the 4,090 byte ceiling with the tag text added (experimental `budget_automations` on, the largest case). No tag fact was dropped.
+
+| Where | Before | After |
+| :--- | :--- | :--- |
+| delete | a category is removed and its transactions are not moved (recategorize them first); deleting a group ALSO deletes every category in it | a category's transactions are not moved (recategorize them first); deleting a group ALSO deletes its categories |
+| update | an unknown group is refused | removed from update (still stated for create) |
+| update | is_income must match the group, so moving a category to a group with the other is_income needs both | is_income must match the group (moving to a group with the other is_income needs both) |
+| update | prefer hidden true over delete to retire a category | hidden true retires a category without deleting it |
+| set_automations | types periodic, limit, refill, percentage, average, by, remainder, goal, schedule, as get_automations returns them | entries as get_automations returns them |
+| `automations` parameter | (replaces the stored one), money in integer minor units | removed |
+| `entity` parameter | category, category_group or tag. | Entity kind. |
+| `id` parameter | Category id (group id with entity category_group, tag id with entity tag). | Category, group or tag id, per entity. |
+| `confirm_note_switch` parameter | set_automations: true confirms switching a note-managed category to the editor. | true confirms switching a note-managed category to the editor. |

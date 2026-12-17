@@ -23,7 +23,9 @@ async function check(label, fn) {
 
 console.log('\n[#652] deprecated tool aliases');
 
-const { DEPRECATED_TOOL_ALIASES, resolveToolAlias } = await import('../../dist/src/lib/tool-aliases.js');
+const { DEPRECATED_TOOL_ALIASES, COMPACT_ALIAS_DETAILS, resolveToolAlias } = await import('../../dist/src/lib/tool-aliases.js');
+const { COMPACT_TOOLS } = await import('../../dist/src/compact/registry.js');
+const { ToolUnavailableError } = await import('../../dist/src/lib/errors.js');
 const manager = (await import('../../dist/src/actualToolsManager.js')).default;
 const adapter = (await import('../../dist/src/lib/actual-adapter.js')).default;
 const logger = (await import('../../dist/src/logger.js')).default;
@@ -51,14 +53,15 @@ const EXPECTED = {
   actual_budgets_setCarryover: 'actual_budgets_set_carryover',
   actual_budgets_holdForNextMonth: 'actual_budgets_hold_for_next_month',
   actual_budgets_resetHold: 'actual_budgets_reset_hold',
+  manage_tags: 'manage_categories', // #705: a compact tool merged into another
 };
 
-await check('the alias map is exactly the six renamed tools', () => {
+await check('the alias map is exactly the six renamed tools plus manage_tags (#705)', () => {
   assert.deepStrictEqual(Object.fromEntries(DEPRECATED_TOOL_ALIASES), EXPECTED);
 });
 
 await check('every alias target is registered and published under the default config', () => {
-  const missing = [...DEPRECATED_TOOL_ALIASES.values()].filter((t) => !manager.getTool(t) || !published.includes(t));
+  const missing = [...DEPRECATED_TOOL_ALIASES].filter(([a]) => !COMPACT_ALIAS_DETAILS.has(a)).map(([, t]) => t).filter((t) => !manager.getTool(t) || !published.includes(t));
   assert.deepStrictEqual(missing, []);
 });
 
@@ -97,6 +100,93 @@ await check('NEGATIVE: an inherited property name is not an alias', async () => 
 
 await check('NEGATIVE: getTool does not resolve aliases', () => {
   assert.strictEqual(manager.getTool('actual_budgets_getMonths'), undefined);
+});
+
+// ---- #705: manage_tags is an alias of manage_categories with entity tag ----
+
+const compactInit = (over = {}) => manager.initialize({ toolsets: 'all', tools: '', readOnly: false, surface: 'compact', ...over }, COMPACT_TOOLS);
+async function viaAlias(args) {
+  const calls = [];
+  const legacy = manager.getTool('actual_tags_create');
+  const original = legacy.call;
+  legacy.call = async (a) => { calls.push(a); return { result: 'new-id' }; };
+  try { return { calls, out: await manager.callTool('manage_tags', args) }; } finally { legacy.call = original; }
+}
+
+await check('manage_tags carries the entity rule: entity tag is injected when absent and accepted when given', async () => {
+  await compactInit();
+  const a = await viaAlias({ action: 'create', tag: 'trip' });
+  assert.deepStrictEqual(a.calls, [{ tag: 'trip' }]);
+  const b = await viaAlias({ action: 'create', entity: 'tag', tag: 'trip' });
+  assert.deepStrictEqual(b.calls, [{ tag: 'trip' }]);
+});
+
+await check('NEGATIVE: manage_tags with entity category or category_group is refused naming manage_categories, and runs nothing', async () => {
+  await compactInit();
+  for (const entity of ['category', 'category_group']) {
+    const legacy = manager.getTool('actual_categories_create');
+    const original = legacy.call;
+    let ran = 0;
+    legacy.call = async () => { ran++; return {}; };
+    try {
+      await assert.rejects(
+        () => manager.callTool('manage_tags', { action: 'create', entity, name: 'X' }),
+        (e) => /entity: manage_tags only takes entity tag; call manage_categories for /.test(e.message) && e.message.includes(entity),
+      );
+    } finally { legacy.call = original; }
+    assert.strictEqual(ran, 0);
+  }
+});
+
+await check('NEGATIVE: manage_tags with an entity outside the enum is refused by the schema, not the alias rule', async () => {
+  await compactInit();
+  await assert.rejects(() => manager.callTool('manage_tags', { action: 'create', entity: 'bogus', tag: 'x' }), (e) => !/only takes entity tag/.test(e.message));
+});
+
+await check('read-only: the alias is refused with MCP_READ_ONLY like the tool it resolves to, and runs nothing', async () => {
+  await compactInit({ readOnly: true });
+  const legacy = manager.getTool('actual_tags_create');
+  const original = legacy.call;
+  let ran = 0;
+  legacy.call = async () => { ran++; return {}; };
+  try {
+    await assert.rejects(() => manager.callTool('manage_tags', { action: 'create', tag: 'x' }), (e) => e instanceof ToolUnavailableError && e.setting === 'MCP_READ_ONLY');
+  } finally { legacy.call = original; }
+  assert.strictEqual(ran, 0);
+});
+
+await check('the alias is never listed, and manage_categories is', async () => {
+  await compactInit();
+  const names = manager.getPublishedToolNames();
+  assert.ok(names.includes('manage_categories') && !names.includes('manage_tags'));
+});
+
+await check('MCP_TOOLS=manage_tags under compact publishes manage_categories with only the tag operations enabled, and warns once at startup', async () => {
+  const warns = [];
+  const o = logger.warn;
+  logger.warn = (msg, meta) => { warns.push(meta); };
+  try { await compactInit({ toolsets: 'query', tools: 'manage_tags' }); } finally { logger.warn = o; }
+  assert.ok(manager.getPublishedToolNames().includes('manage_categories'));
+  assert.ok(!manager.getPublishedToolNames().includes('manage_tags'));
+  assert.strictEqual(warns.filter((m) => m?.alias === 'manage_tags').length, 1, JSON.stringify(warns));
+  const tag = await viaAlias({ action: 'create', tag: 'trip' });
+  assert.deepStrictEqual(tag.calls, [{ tag: 'trip' }]);
+  // The target's other operations were NOT selected by naming the alias.
+  const legacy = manager.getTool('actual_categories_create');
+  const original = legacy.call;
+  let ran = 0;
+  legacy.call = async () => { ran++; return {}; };
+  try {
+    await assert.rejects(
+      () => manager.callTool('manage_categories', { action: 'create', entity: 'category', name: 'N', group_id: '123e4567-e89b-42d3-a456-426614174000', is_income: false }),
+      (e) => /Only the create call that sets entity tag is enabled/.test(e.message),
+    );
+  } finally { legacy.call = original; }
+  assert.strictEqual(ran, 0);
+});
+
+await check('NEGATIVE: MCP_TOOLS=manage_tags under legacy fails naming manage_tags, not manage_categories', async () => {
+  await assert.rejects(() => manager.initialize({ toolsets: '', tools: 'manage_tags', readOnly: false, surface: 'legacy' }, COMPACT_TOOLS), (e) => /manage_tags/.test(e.message) && !/manage_categories/.test(e.message));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -243,13 +243,13 @@ Per compact tool, the fields per selector value. "Legacy tool" is without the `a
 | `merge` | `payees_merge` | target_id, merge_ids (1 to 50) | none | legacy `targetId`, `mergeIds`; a target that is also a source is refused by the adapter |
 | `set_note` | `notes_update` | id, note | none |  |
 
-**`manage_tags`** (selector `action`, required)
+**`manage_categories` with `entity: "tag"`** (#705; the former `manage_tags`, now a deprecated alias that supplies the entity)
 
 | Value | Legacy tool (without `actual_`) | Required fields | Optional fields | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `create` | `tags_create` | tag | color, description |  |
-| `update` | `tags_update` | id | tag, color, description | flat; with nothing to change the compact refine refuses with the legacy message |
-| `delete` | `tags_delete` | id | none |  |
+| `create` | `tags_create` | entity, tag | color, description |  |
+| `update` | `tags_update` | entity, id | tag, color, description | flat; with nothing to change the compact refine refuses with the legacy message |
+| `delete` | `tags_delete` | entity, id | none |  |
 
 **`manage_rules`** (selector `action`, required)
 

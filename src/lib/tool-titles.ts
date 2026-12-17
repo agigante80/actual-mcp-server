@@ -121,9 +121,8 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   manage_transactions: 'Manage transactions',
   // Compact tools (#676).
   manage_accounts: 'Manage accounts and groups',
-  manage_categories: 'Manage categories and groups',
+  manage_categories: 'Manage categories, groups and tags',
   manage_payees: 'Manage payees',
-  manage_tags: 'Manage tags',
   manage_rules: 'Manage rules',
   manage_schedules: 'Manage schedules',
   // Compact tools (#678).

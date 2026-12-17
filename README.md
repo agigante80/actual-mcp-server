@@ -172,9 +172,8 @@ Amounts are integer cents and dates are `YYYY-MM-DD` strings. Each tool takes an
 
 - **`manage_transactions`**: Create, change, delete, import, merge or transfer transactions. Example prompt: "Add a $12.50 coffee purchase to my checking account for today."
 - **`manage_accounts`**: Create, change, close, reopen, delete, bank-sync or annotate accounts and account groups. Example prompt: "Close my old savings account."
-- **`manage_categories`**: Create, change, delete or annotate budget categories and category groups. Example prompt: "Create a Pets category in the Everyday group."
+- **`manage_categories`**: Create, change, delete or annotate budget categories, category groups and tags. Example prompt: "Create a Pets category in the Everyday group."
 - **`manage_payees`**: Create, change, delete, merge or annotate payees. Example prompt: "Merge the payees Costco and Costco Wholesale."
-- **`manage_tags`**: Create, change or delete tags. Example prompt: "Create a tag called vacation with a blue color."
 - **`manage_rules`**: Create, upsert, change or delete the rules that categorize imported transactions. Example prompt: "Make a rule that files every Spotify transaction under Subscriptions."
 - **`manage_schedules`**: Create, change or delete one-off and recurring scheduled transactions. Example prompt: "Schedule my $900 rent on the first of every month."
 - **`manage_budget_files`**: Switch the active budget, import a budget file or export the active budget. Example prompt: "Export my budget to a file."
@@ -211,7 +210,7 @@ How large the `tools/list` response is for each choice, so you can pick for a sm
 <!-- Generated from scripts/docs/tools-list-sizes.json by `npm run docs:gen`. Do not edit. -->
 | Configuration | Tools | `tools/list` bytes | KiB |
 |---------------|-------|--------------------|-----|
-| Compact surface (default) | 15 | 45259 | 44.2 |
+| Compact surface (default) | 14 | 44410 | 43.4 |
 | Compact, `MCP_TOOLSETS=chat` | 6 | 14774 | 14.4 |
 | Compact, `MCP_READ_ONLY=true` | 6 | 18754 | 18.3 |
 | `MCP_TOOL_SURFACE=legacy` | 87 | 130307 | 127.3 |

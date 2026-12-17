@@ -26,7 +26,7 @@ WHAT IT TESTS
   Phase 5b:  Batch, Uncategorized, Upsert    (4 operations)
   Phase 6:   Transactions                   (12 operations)
   Phase 6b:  Schedules                       (5 operations)
-  Phase 6c:  Tags                            (7 operations)
+  Phase 6c:  Tags                            (8 operations)
   Phase 6d:  Dashboard reads                 (3 operations)
 ─────────────────────────────────────────────────────────────────────────────────
 ─── PROMPT START ────────────────────────────────────────────────────────────────
@@ -409,9 +409,9 @@ NEGATIVE for this phase:
 
 ---
 
-**Phase 6c: Tags (7 operations):**
+**Phase 6c: Tags (8 operations):**
 
-A tag is the "#word" in a transaction's notes. The tag list (manage_tags) only holds a colour and a
+A tag is the "#word" in a transaction's notes. The tag list (manage_categories, entity "tag") only holds a colour and a
 description per word, stored WITHOUT a leading "#". The first five operations need no account; the
 last two create one transaction in `{txn_acct_id}` and delete it again.
 
@@ -420,27 +420,32 @@ last two create one transaction in `{txn_acct_id}` and delete it again.
   Expect: array (possibly empty), no error
   Save count as `{tag_count_before}`
 
-- manage_tags, action: "create"
-  Input: { action: "create", tag: "MCP-Tag-{TS}", color: "#33aa33", description: "Prompt suite fixture" }
+- manage_categories, action: "create"
+  Input: { action: "create", entity: "tag", tag: "MCP-Tag-{TS}", color: "#33aa33", description: "Prompt suite fixture" }
   Expect: created with id
   Save as `{tag_id}`
   Verify: list_entities type "tag" now contains it
 
-- manage_tags, action: "create" (SAME word again, documented upsert)
-  Input: { action: "create", tag: "MCP-Tag-{TS}" }
+- manage_categories, action: "create" (SAME word again, documented upsert)
+  Input: { action: "create", entity: "tag", tag: "MCP-Tag-{TS}" }
   Expect: the SAME id as `{tag_id}` comes back, and list_entities type "tag" does NOT grow.
           This operation is an upsert on the word, so a second create is not a duplicate.
 
-- manage_tags, action: "update"
-  Input: { action: "update", id: "{tag_id}", tag: "MCP-Tag-{TS}-renamed", color: "#112233" }
+- manage_categories, action: "update"
+  Input: { action: "update", entity: "tag", id: "{tag_id}", tag: "MCP-Tag-{TS}-renamed", color: "#112233" }
   Expect: success
   Verify: the new word appears in list_entities type "tag"
 
-- manage_tags, action: "delete"
-  Input: { action: "delete", id: "{tag_id}" }
+- manage_categories, action: "delete"
+  Input: { action: "delete", entity: "tag", id: "{tag_id}" }
   Expect: success
   Verify: the tag is ABSENT from list_entities type "tag". The delete is a soft delete (tombstone),
           so absence from the list is the correct check, not an error on re-read.
+
+- manage_tags (deprecated alias of manage_categories with entity "tag", #705; not listed, still callable)
+  Input: { action: "create", tag: "MCP-Tag-{TS}-alias" } (no entity: the alias supplies it)
+  Expect: created with an id, and the server log names manage_tags as a deprecated alias once
+  Save as `{alias_tag_id}`. Cleanup: manage_categories { action: "delete", entity: "tag", id: "{alias_tag_id}" }
 
 - manage_transactions, action: "create" (tag a transaction through its notes)
   Input: { action: "create", account: "{txn_acct_id}", amount: -700, date: today YYYY-MM-DD, notes: "lunch #mcptag{TS}" }
@@ -455,11 +460,13 @@ last two create one transaction in `{txn_acct_id}` and delete it again.
   Cleanup: manage_transactions { action: "delete", id: "{tag_txn_id}" }, then the same search returns no row.
 
 NEGATIVES for this phase:
-- manage_tags, action: "update" with { action: "update", id: "00000000-0000-0000-0000-000000000000", tag: "x" }
+- manage_tags (the alias) with { action: "create", entity: "category", name: "x" }
+  Expect: a refusal saying manage_tags only takes entity tag and to call manage_categories for category; no category is created.
+- manage_categories, action: "update" with { action: "update", entity: "tag", id: "00000000-0000-0000-0000-000000000000", tag: "x" }
   Expect: a not-found error. A silent success would mean the pre-flight guard is gone.
-- manage_tags, action: "update" with only an id and no fields
+- manage_categories, action: "update" with only an id and no fields
   Expect: a validation error saying at least one of tag, color or description is required.
-- manage_tags, action: "delete" with { action: "delete", id: "00000000-0000-0000-0000-000000000000" }
+- manage_categories, action: "delete" with { action: "delete", entity: "tag", id: "00000000-0000-0000-0000-000000000000" }
   Expect: a not-found error.
 
 ---
@@ -497,9 +504,9 @@ Phase 5  Rules:            X / 4
 Phase 5b Batch/Upsert:     X / 4
 Phase 6  Transactions:     X / 12
 Phase 6b Schedules:        X / 5
-Phase 6c Tags:             X / 7
+Phase 6c Tags:             X / 8
 Phase 6d Dashboard:        X / 3
-Total:                     X / 57
+Total:                     X / 58
 Failed:        X
 Informational: X
 Active IDs: txn_acct_id={txn_acct_id}, txn1_id={txn1_id}, txn2_id={txn2_id}, payee_id={payee_id}, upsert_rule_id={upsert_rule_id}

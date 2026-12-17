@@ -358,7 +358,7 @@ await check('NEGATIVE: a missing capabilities marker, a missing sizes JSON and a
     ['dist/src/prompts/index.js not found (run npm run build)']);
 });
 
-await check('#668: real registry: the README lists all 15 compact tools and every registered prompt, and its size rows equal the committed JSON', async () => {
+await check('#668: real registry: the README lists all 14 compact tools and every registered prompt, and its size rows equal the committed JSON', async () => {
   const registryFile = join(ROOT, 'dist/src/compact/registry.js');
   if (!existsSync(registryFile)) {
     if (process.env.CI) throw new Error(`dist required under CI: ${NO_DIST}`);
@@ -368,7 +368,7 @@ await check('#668: real registry: the README lists all 15 compact tools and ever
   const { COMPACT_TOOLS } = await import(pathToFileURL(registryFile).href);
   const { PROMPT_DEFINITIONS } = await import(pathToFileURL(join(ROOT, 'dist/src/prompts/index.js')).href);
   const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
-  assert.strictEqual(COMPACT_TOOLS.length, 15);
+  assert.strictEqual(COMPACT_TOOLS.length, 14);
   for (const tool of COMPACT_TOOLS) {
     assert.ok(readme.includes(`- **\`${tool.name}\`**: ${tool.summary} Example prompt: "${tool.examplePrompt}"`), `README lacks ${tool.name}`);
   }
