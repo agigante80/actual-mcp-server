@@ -21,7 +21,7 @@ const tool: ToolDefinition = {
     'Set the budgeted amount for a specific category in a given month. Amount in cents ' +
     '(e.g., 50000 = $500). Use this to allocate money to spending categories for budget planning. ' +
     'The month must be one the budget actually has: Actual allows from three months before the ' +
-    'earliest transaction to twelve months ahead. Use actual_budgets_get_months to see the range. ' +
+    'earliest transaction to a year or more ahead. Use actual_budgets_get_months to see the range. ' +
     'An income category is refused on an envelope budget; the amount is at most 2251799813685247.',
   inputSchema: InputSchema,
   call: async (args: unknown, _meta?: unknown) => {
