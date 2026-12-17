@@ -146,10 +146,12 @@ The compact surface (15 tools) became the default in v0.30.0 and the five MCP pr
 Outcome (2026-11-24): done. All 62 tickets in the milestone closed as completed: the nine campaign tickets, and 53 findings fixed in v0.36.0 (52) and v0.36.1 (#800, a write that kept running after its operation had timed out). The findings were far more numerous than the plan expected, so related ones were batched into few pull requests on the maintainer's request rather than one each. Nothing was moved out of the phase. One line of "Done looks like" is not met: the tool by tool read of the Glama listing. Glama still lists v0.35.2 because the maintainer's browser profile was signed out, so the sync and the read wait for a sign in; it is a check, not code, and is carried in the session handoff rather than a ticket.
 
 ## Phase: Dashboards
-state: open
+state: done
 plan: docs/plans/dashboards.md
 
 Actual 26.12.0 opened its report dashboards to the API: pages, widgets and their layout. This phase brings them to the compact surface, so an assistant can read a dashboard, build one and arrange it. The surface stays at 15 tools because the tag actions move into `manage_categories` and free a place for `manage_dashboards`. It comes now because v0.45.0 shipped the API version it needs. The reads and the writes ship together in one release.
+
+Outcome (2026-12-17): done. All four tickets (#705 to #708) shipped together in v0.46.0, after a full dual-transport run with zero residue. The compact surface stays at 15 tools, and `MCP_TOOLS=manage_tags` keeps working through the alias. Nothing was moved out of the phase. The alias is removed under #682, not before 2027-02-01.
 
 ## Phase: Backlog
 state: backlog
