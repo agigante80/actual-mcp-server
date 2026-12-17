@@ -92,6 +92,8 @@ On `manage_accounts` and `manage_categories`, `entity` is required for `create`,
 | `actual_entities_search` | `list_entities` (`type: "account"`), when `query` or `match_type` or `limit` is set<br>`list_entities` (`type: "category"`), when `query` or `match_type` or `limit` is set<br>`list_entities` (`type: "payee"`), when `query` or `match_type` or `limit` is set | `match_type` is sent as `matchType`; sets `type: "accounts"`<br>`match_type` is sent as `matchType`; sets `type: "categories"`<br>`match_type` is sent as `matchType`; sets `type: "payees"` |
 | `actual_server_get_version` | `get_context` (`topic: "version"`) | none |
 | `actual_tags_list` | `list_entities` (`type: "tag"`) | none |
+| `actual_dashboard_pages_list` | `list_entities` (`type: "dashboard_page"`) | none |
+| `actual_dashboard_widgets_list` | `list_entities` (`type: "dashboard_widget"`) | none |
 | `actual_tags_create` | `manage_tags` (`action: "create"`) | none |
 | `actual_tags_update` | `manage_tags` (`action: "update"`) | none |
 | `actual_tags_delete` | `manage_tags` (`action: "delete"`) | none |

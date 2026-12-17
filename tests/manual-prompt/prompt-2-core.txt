@@ -1,6 +1,6 @@
 ─────────────────────────────────────────────────────────────────────────────────
 PROMPT 2 OF 3: CORE CRUD
-  Tests ~54 operations covering accounts, categories, payees, rules, transactions,
+  Tests ~57 operations covering accounts, categories, payees, rules, transactions,
   schedules and tags, on the DEFAULT compact tool surface (manage_* tools take an
   `action` selector, list_entities a `type`, search_transactions a `by`).
   Paste this into the SAME chat session after Prompt 1 passes.
@@ -27,6 +27,7 @@ WHAT IT TESTS
   Phase 6:   Transactions                   (12 operations)
   Phase 6b:  Schedules                       (5 operations)
   Phase 6c:  Tags                            (7 operations)
+  Phase 6d:  Dashboard reads                 (3 operations)
 ─────────────────────────────────────────────────────────────────────────────────
 ─── PROMPT START ────────────────────────────────────────────────────────────────
 
@@ -463,7 +464,28 @@ NEGATIVES for this phase:
 
 ---
 
-**Phase 2 to 6c Summary:**
+**Phase 6d: Dashboard reads (3 operations, read only, nothing to clean up):**
+
+- list_entities, type: "dashboard_page"
+  Input: { type: "dashboard_page" }
+  Expect: at least one page; each row has exactly id, name and sort_order (no tombstone), in display order.
+  Save the first id as `{dash_page_id}`.
+
+- list_entities, type: "dashboard_widget" with a page
+  Input: { type: "dashboard_widget", page_id: "{dash_page_id}" }
+  Expect: an array; every row has dashboard_page_id = `{dash_page_id}` and no tombstone.
+
+- list_entities, type: "dashboard_widget" without a page
+  Input: { type: "dashboard_widget" }
+  Expect: an array holding at least the rows of the previous call.
+
+NEGATIVES for this phase:
+- list_entities, type: "dashboard_widget" with page_id "00000000-0000-4000-8000-0000000000ff"
+  Expect: a not-found refusal that points at list_entities with type dashboard_page, not an empty list.
+
+---
+
+**Phase 2 to 6d Summary:**
 After completing all phases, output:
 ```
 === PROMPT 2 RESULTS ===
@@ -476,7 +498,8 @@ Phase 5b Batch/Upsert:     X / 4
 Phase 6  Transactions:     X / 12
 Phase 6b Schedules:        X / 5
 Phase 6c Tags:             X / 7
-Total:                     X / 54
+Phase 6d Dashboard:        X / 3
+Total:                     X / 57
 Failed:        X
 Informational: X
 Active IDs: txn_acct_id={txn_acct_id}, txn1_id={txn1_id}, txn2_id={txn2_id}, payee_id={payee_id}, upsert_rule_id={upsert_rule_id}

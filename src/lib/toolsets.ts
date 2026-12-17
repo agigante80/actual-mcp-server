@@ -48,6 +48,8 @@ export const TOOLSETS = {
     'actual_server_info',
     'actual_server_get_version',
     'actual_tags_list',
+    'actual_dashboard_pages_list',
+    'actual_dashboard_widgets_list',
     'actual_account_groups_list',
     'actual_budgets_list_available',
     'actual_budgets_get_all',

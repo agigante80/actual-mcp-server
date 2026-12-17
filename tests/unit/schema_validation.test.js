@@ -731,6 +731,14 @@ async function expectCallError(tool, input, label) {
     { tag: 'groceries', color: '#33aa33', description: 'food' },
     'full input accepted')) fail();
 
+  // ── actual_dashboard_widgets_list (#706) ───────────────────────────────
+  console.log('\n[actual_dashboard_widgets_list -- schema validation]');
+  const dashboard_widgets_tool = await import('../../dist/src/tools/dashboard_widgets_list.js').then(m => m.default);
+  if (!expectParseOk(dashboard_widgets_tool, {}, 'no page_id accepted')) fail();
+  if (!expectParseOk(dashboard_widgets_tool, { page_id: '60000000-0000-4000-8000-000000000001' }, 'a UUID page_id accepted')) fail();
+  if (!expectParseError(dashboard_widgets_tool, { page_id: 'not-an-id' }, 'malformed page_id rejected', /Invalid dashboard page ID format \(expected UUID\)/)) fail();
+  if (!expectParseError(dashboard_widgets_tool, { page_id: '' }, 'empty page_id rejected', /Invalid dashboard page ID format/)) fail();
+
   // ── actual_tags_update ──────────────────────────────────────────────────
   console.log('\n[actual_tags_update -- schema validation]');
   const tags_update_tool = await import('../../dist/src/tools/tags_update.js').then(m => m.default);

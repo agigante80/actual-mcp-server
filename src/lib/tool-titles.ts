@@ -54,6 +54,8 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   actual_category_groups_create: 'Create category group',
   actual_category_groups_delete: 'Delete category group',
   actual_category_groups_get: 'List category groups',
+  actual_dashboard_pages_list: 'List dashboard pages',
+  actual_dashboard_widgets_list: 'List dashboard widgets',
   actual_category_groups_update: 'Update category group',
   actual_entities_search: 'Search entities by name',
   actual_get_context: 'Get budget context',

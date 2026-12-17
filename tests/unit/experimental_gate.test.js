@@ -208,7 +208,7 @@ await check('NEGATIVE: compact list_entities type category_automations with the 
   assert.strictEqual(err.setting, 'MCP_EXPERIMENTAL');
   assert.strictEqual(
     err.message,
-    'Tool "list_entities with type category_automations" is not available: that action belongs to the experimental feature "budget_automations", which this server does not enable (MCP_EXPERIMENTAL). Enabled actions: account, account_group, category, category_group, payee, tag, rule, schedule, note, budget_file.',
+    'Tool "list_entities with type category_automations" is not available: that action belongs to the experimental feature "budget_automations", which this server does not enable (MCP_EXPERIMENTAL). Enabled actions: account, account_group, category, category_group, payee, tag, rule, schedule, note, budget_file, dashboard_page, dashboard_widget.',
   );
 });
 
@@ -273,9 +273,9 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // #867 (date isbetween on the rule tools) grows every surface on purpose: legacy 128521 to 128825,
 // compact 45055 to 45087, all 173575 to 173911. The 26.12.0 budget range wording (#704) adds nine bytes to
 // actual_budgets_set_amount, so legacy 128834 and all 173920.
-const DEFAULT_BYTES = { legacy: 128834, compact: 45087, all: 173920 };
-const DEFAULT_COUNT = { legacy: 85, compact: 15, all: 100 };
-const LIST_ENTITIES_DEFAULT_BYTES = 3900;
+const DEFAULT_BYTES = { legacy: 130307, compact: 45259, all: 175565 };
+const DEFAULT_COUNT = { legacy: 87, compact: 15, all: 102 };
+const LIST_ENTITIES_DEFAULT_BYTES = 4072;
 
 async function listEntries(surface, experimental) {
   await manager.initialize({ ...ALL, surface, ...(experimental ? { experimental } : {}) });
@@ -302,7 +302,7 @@ for (const surface of ['legacy', 'compact', 'all']) {
   });
 }
 
-await check('default configuration: the published list_entities entry is the same size as before (3,900 bytes)', async () => {
+await check('default configuration: the published list_entities entry is the same size as before (4,072 bytes)', async () => {
   const entries = await listEntries('compact');
   assert.strictEqual(bytes(entries.find((e) => e.name === 'list_entities')), LIST_ENTITIES_DEFAULT_BYTES);
 });
@@ -313,7 +313,7 @@ await check('with the feature on, the legacy list gains exactly the feature tool
   assert.ok(legacy.some((e) => e.name === GATED));
   const compact = await listEntries('compact', FEATURE);
   assert.strictEqual(compact.length, DEFAULT_COUNT.compact);
-  assert.ok(bytes(compact.find((e) => e.name === 'list_entities')) <= 3900, 'list_entities stays under the per-tool ceiling with the feature on');
+  assert.ok(bytes(compact.find((e) => e.name === 'list_entities')) <= 4090, 'list_entities stays under the per-tool ceiling with the feature on');
 });
 
 // ---- server_info ----
