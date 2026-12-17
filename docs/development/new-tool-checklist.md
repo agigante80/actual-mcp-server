@@ -552,7 +552,7 @@ When implementing a new lookup tool, the `call` function should:
 
 ## Compact flow
 
-The default surface is `compact`: 15 tools over 85 operations (the prose says "15 tools over 85 operations"; the anchored literals stay 85, #680 R6, so `npm run tool-count -- --fix` leaves no diff). Design record: [../explanation/compact-tool-surface.md](../explanation/compact-tool-surface.md). Steps 1 to 9 above still apply to the legacy tool; the compact layer adds the following. The prompt files in `tests/manual-prompt/` name compact tools and selector values, not `actual_*` names, so read Step 6 with that substitution.
+The default surface is `compact`: 15 tools over every operation in `IMPLEMENTED_TOOLS` (the prose counts operations, #680 R6, and `npm run tool-count -- --fix` updates the anchored literals). Design record: [../explanation/compact-tool-surface.md](../explanation/compact-tool-surface.md). Steps 1 to 9 above still apply to the legacy tool; the compact layer adds the following. The prompt files in `tests/manual-prompt/` name compact tools and selector values, not `actual_*` names, so read Step 6 with that substitution.
 
 ### (a) A new operation on an existing compact tool
 

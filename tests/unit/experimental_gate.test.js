@@ -277,8 +277,9 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // all 175565 to 174716. The legacy list is unchanged.
 // #707 (four dashboard page tools and manage_dashboards) grows the surfaces on purpose: legacy 130307 to 133971,
 // compact 44410 to 45567, all 174716 to 179537; counts legacy 91, compact 15, all 106.
-// #708 grows them again: legacy 133971 to 141250, compact 45567 to 47306, all 179537 to 188555. #708 (five widget and layout tools, nine actions on manage_dashboards) takes the counts to legacy 96, compact 15, all 111.
-const DEFAULT_BYTES = { legacy: 141975, compact: 47306, all: 189280 };
+// #708 (five widget and layout tools, nine actions on manage_dashboards) grows them again: legacy 133971 to 141977,
+// compact 45567 to 47312, all 179537 to 189288; counts legacy 96, compact 15, all 111.
+const DEFAULT_BYTES = { legacy: 141977, compact: 47312, all: 189288 };
 const DEFAULT_COUNT = { legacy: 96, compact: 15, all: 111 };
 const LIST_ENTITIES_DEFAULT_BYTES = 4072;
 
