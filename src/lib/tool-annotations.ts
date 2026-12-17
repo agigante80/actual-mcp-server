@@ -139,6 +139,8 @@ const DESTRUCTIVE = new Set<string>([
   'manage_dashboards',
   'actual_dashboard_pages_delete',
   'actual_dashboard_pages_reset',
+  // #708: remove_widget deletes a widget for good.
+  'actual_dashboard_widgets_remove',
   'actual_account_groups_delete',
   'actual_accounts_close',
   'actual_accounts_delete',
@@ -205,6 +207,11 @@ const ADDITIVE = new Set<string>([
   // #707: create adds a page each call (not idempotent); rename changes one field.
   'actual_dashboard_pages_create',
   'actual_dashboard_pages_rename',
+  // #708: add and copy add a widget each call (not idempotent); update replaces meta and layout moves and resizes, in place.
+  'actual_dashboard_widgets_add',
+  'actual_dashboard_widgets_copy',
+  'actual_dashboard_widgets_update',
+  'actual_dashboard_layout_update',
   'actual_account_groups_update',
   'actual_accounts_create',
   'actual_accounts_reopen',
@@ -296,6 +303,10 @@ const IDEMPOTENT = new Set<string>([
   // #707: a repeated rename leaves the same name; a repeated delete is refused and changes nothing.
   'actual_dashboard_pages_delete',
   'actual_dashboard_pages_rename',
+  // #708: the same meta or the same layout twice leaves the same widget; a repeated remove is refused and changes nothing.
+  'actual_dashboard_widgets_update',
+  'actual_dashboard_widgets_remove',
+  'actual_dashboard_layout_update',
   'actual_notes_update',
   'actual_payees_delete',
   'actual_payees_update',

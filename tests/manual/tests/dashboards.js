@@ -3,7 +3,9 @@ import { fail } from '../assert.js';
  * tests/dashboards.js
  *
  * DASHBOARD TESTS against the LIVE server: the reads (#706, list_entities types dashboard_page
- * and dashboard_widget) and the page writes (#707, manage_dashboards).
+ * and dashboard_widget), the page writes (#707, manage_dashboards) and the widget and layout
+ * writes (#708, manage_dashboards add_widget, update_widget, update_layout, copy_widget,
+ * remove_widget).
  *
  * The write block creates its own page and deletes it again, so it never touches the default page
  * and the budget is left with the pages it had. The last-page refusal is a unit test only: it
@@ -104,6 +106,87 @@ export async function dashboardTests(client, _context) {
     } else {
       console.log(`  \u2713 reset to ${widgets.length} default widget(s)`);
     }
+
+    // ---- #708: widget and layout writes, on the page this test created (deleting it removes them) ----
+    console.log("\nmanage_dashboards add_widget...");
+    const widgetsOf = async (pageId) => rows(await callTool("list_entities", { type: "dashboard_widget", page_id: pageId }));
+    const baseline = (await widgetsOf(newId)).length;
+    const added = await callTool("manage_dashboards", { action: "add_widget", page_id: newId, widget_type: "markdown-card", meta: { content: "MCP test widget" } });
+    const widgetId = added?.result?.id ?? added?.id;
+    if (typeof widgetId !== 'string' || (added?.result?.success ?? added?.success) !== true) {
+      fail(`add_widget: expected { id, success }, got ${JSON.stringify(added).slice(0, 160)}`);
+      return;
+    }
+    const afterAdd = await widgetsOf(newId);
+    const addedRow = afterAdd.find((w) => w.id === widgetId);
+    if (afterAdd.length !== baseline + 1 || !addedRow || addedRow.width !== 4 || addedRow.height !== 2) {
+      fail(`add_widget: the widget is not listed with the default size (${JSON.stringify(addedRow)})`);
+    } else {
+      console.log("  \u2713 added with the default size");
+    }
+
+    console.log("\nmanage_dashboards update_widget...");
+    await callTool("manage_dashboards", { action: "update_widget", widget_id: widgetId, meta: { content: "MCP test widget changed" } });
+    const afterUpdate = (await widgetsOf(newId)).find((w) => w.id === widgetId);
+    if (afterUpdate?.meta?.content !== "MCP test widget changed" || afterUpdate?.type !== "markdown-card") {
+      fail(`update_widget: meta not replaced or type changed (${JSON.stringify(afterUpdate)})`);
+    } else {
+      console.log("  \u2713 meta replaced, type kept");
+    }
+
+    console.log("\nmanage_dashboards update_layout...");
+    await callTool("manage_dashboards", { action: "update_layout", page_id: newId, layout: [{ widget_id: widgetId, x: 1, y: 40, width: 5, height: 3 }] });
+    const moved = (await widgetsOf(newId)).find((w) => w.id === widgetId);
+    if (!moved || [moved.x, moved.y, moved.width, moved.height].join(',') !== '1,40,5,3') {
+      fail(`update_layout: the widget did not move (${JSON.stringify(moved)})`);
+    } else {
+      console.log("  \u2713 moved and resized");
+    }
+
+    console.log("\nmanage_dashboards copy_widget (onto a second page of this test)...");
+    const target = await callTool("manage_dashboards", { action: "create_page", name: "MCP test page copy target" });
+    const targetId = (target?.result ?? target)?.id;
+    if (typeof targetId !== 'string') {
+      fail(`create_page (copy target): expected an id, got ${JSON.stringify(target).slice(0, 160)}`);
+      return;
+    }
+    try {
+      await callTool("manage_dashboards", { action: "copy_widget", widget_id: widgetId, page_id: targetId });
+      const copies = await widgetsOf(targetId);
+      if (copies.length !== 1 || copies[0].id === widgetId || copies[0].meta?.content !== "MCP test widget changed") {
+        fail(`copy_widget: expected one copy with its own id and the same meta, got ${JSON.stringify(copies).slice(0, 160)}`);
+      } else {
+        console.log("  \u2713 copied, with its own id and the same meta");
+      }
+    } finally {
+      await callTool("manage_dashboards", { action: "delete_page", page_id: targetId });
+    }
+
+    console.log("\nNEGATIVE: unknown ids, a caller widget id, x without y and an overflowing x are refused...");
+    const refused = async (label, args, re) => {
+      try {
+        await callTool("manage_dashboards", args);
+        fail(`${label}: expected a refusal`);
+      } catch (err) {
+        const msg = err.message || String(err);
+        if (re.test(msg)) console.log(`  \u2713 ${label}: ${msg.slice(0, 80)}`);
+        else fail(`${label}: threw, but not the expected refusal: ${msg.slice(0, 120)}`);
+      }
+    };
+    await refused("add_widget unknown page", { action: "add_widget", page_id: UNKNOWN_PAGE, widget_type: "markdown-card", meta: { content: "x" } }, /not found/i);
+    await refused("add_widget caller widget_id", { action: "add_widget", page_id: newId, widget_type: "markdown-card", meta: { content: "x" }, widget_id: widgetId }, /./);
+    await refused("add_widget x without y", { action: "add_widget", page_id: newId, widget_type: "net-worth-card", x: 2 }, /x and y/);
+    await refused("add_widget x + width over 12", { action: "add_widget", page_id: newId, widget_type: "net-worth-card", x: 10, y: 0 }, /x \+ width must be at most 12/);
+    await refused("update_widget unknown widget", { action: "update_widget", widget_id: UNKNOWN_PAGE, meta: {} }, /not found/i);
+    await refused("remove_widget unknown widget", { action: "remove_widget", widget_id: UNKNOWN_PAGE }, /not found/i);
+    await refused("copy_widget unknown page", { action: "copy_widget", widget_id: widgetId, page_id: UNKNOWN_PAGE }, /not found/i);
+    await refused("update_layout widget of another page", { action: "update_layout", page_id: newId, layout: [{ widget_id: UNKNOWN_PAGE, x: 0, y: 0, width: 4, height: 2 }] }, /not found/i);
+    if ((await widgetsOf(newId)).length !== baseline + 1) fail("a refused write changed the widgets of the test page");
+
+    console.log("\nmanage_dashboards remove_widget...");
+    await callTool("manage_dashboards", { action: "remove_widget", widget_id: widgetId });
+    if ((await widgetsOf(newId)).some((w) => w.id === widgetId)) fail("remove_widget: the widget is still listed");
+    else console.log("  \u2713 removed");
 
     console.log("\nNEGATIVE: writes on an unknown page are refused, and no ghost page appears...");
     for (const [action, extra] of [["rename_page", { name: "Ghost" }], ["delete_page", {}], ["reset_page", {}]]) {

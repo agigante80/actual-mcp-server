@@ -1,6 +1,6 @@
 // tests/unit/compact_manage_dashboards.test.js
 //
-// #707: the compact manage_dashboards tool (page actions). A stubbed callOperation records the
+// #707, #708: the compact manage_dashboards tool (page and widget actions). A stubbed callOperation records the
 // exact legacy tool name and arguments every action produces, and each refusal is proven to call
 // nothing. The last-page and unknown-page refusals live in the adapter (dashboard_pages.test.js);
 // here the compact wording of the legacy message is checked.
@@ -34,6 +34,8 @@ const spec = COMPACT_TOOLS.find((t) => t.name === 'manage_dashboards');
 assert.ok(spec, 'manage_dashboards is registered');
 
 const P1 = '123e4567-e89b-42d3-a456-426614174000';
+const W1 = '223e4567-e89b-42d3-a456-426614174000';
+const W2 = '323e4567-e89b-42d3-a456-426614174000';
 const seen = [];
 let reply = (n) => ({ from: n });
 const ops = { callOperation: async (n, a) => { seen.push({ n, a }); return reply(n); } };
@@ -59,6 +61,14 @@ await check('each action maps to its legacy tool with flat arguments', async () 
   await expectCall({ action: 'rename_page', page_id: P1, name: 'New' }, 'actual_dashboard_pages_rename', { page_id: P1, name: 'New' });
   await expectCall({ action: 'delete_page', page_id: P1 }, 'actual_dashboard_pages_delete', { page_id: P1 });
   await expectCall({ action: 'reset_page', page_id: P1 }, 'actual_dashboard_pages_reset', { page_id: P1 });
+  await expectCall({ action: 'add_widget', page_id: P1, widget_type: 'net-worth-card' }, 'actual_dashboard_widgets_add', { page_id: P1, widget_type: 'net-worth-card' });
+  await expectCall({ action: 'add_widget', page_id: P1, widget_type: 'markdown-card', meta: { content: 'a' }, x: 8, y: 1, width: 4, height: 3 }, 'actual_dashboard_widgets_add', { page_id: P1, widget_type: 'markdown-card', meta: { content: 'a' }, x: 8, y: 1, width: 4, height: 3 });
+  await expectCall({ action: 'update_widget', widget_id: W1, meta: { a: 1 } }, 'actual_dashboard_widgets_update', { widget_id: W1, meta: { a: 1 } });
+  await expectCall({ action: 'update_widget', widget_id: W1, meta: null }, 'actual_dashboard_widgets_update', { widget_id: W1, meta: null });
+  await expectCall({ action: 'remove_widget', widget_id: W1 }, 'actual_dashboard_widgets_remove', { widget_id: W1 });
+  await expectCall({ action: 'copy_widget', widget_id: W1, page_id: P1 }, 'actual_dashboard_widgets_copy', { widget_id: W1, page_id: P1 });
+  const layout = [{ widget_id: W1, x: 0, y: 0, width: 6, height: 2 }, { widget_id: W2, x: 6, y: 0, width: 6, height: 2 }];
+  await expectCall({ action: 'update_layout', page_id: P1, layout }, 'actual_dashboard_layout_update', { page_id: P1, layout });
 });
 await check('the legacy return value comes back unchanged', async () => {
   reply = () => ({ result: { id: P1, success: true } });
@@ -73,11 +83,11 @@ await check('the text names list_entities only when the surface publishes it', a
   assert.ok(!manager.getPublishedToolNames().includes('list_entities') && !narrowed.includes('list_entities'), narrowed);
   await open('all');
   const full = manager.getTool('manage_dashboards').description;
-  assert.strictEqual(full.replace('To read pages and widgets use list_entities with type dashboard_page or dashboard_widget. ', ''), narrowed);
+  assert.strictEqual(full.replace('To read them use list_entities with type dashboard_page or dashboard_widget. ', ''), narrowed);
   assert.notStrictEqual(full, narrowed);
 });
 
-await check('NEGATIVE: unknown action lists the four values', () => refused({ action: 'frobnicate' }, /action.*create_page.*rename_page.*delete_page.*reset_page/));
+await check('NEGATIVE: unknown action lists the nine values', () => refused({ action: 'frobnicate' }, /action.*create_page.*rename_page.*delete_page.*reset_page.*add_widget.*update_widget.*remove_widget.*copy_widget.*update_layout/));
 await check('NEGATIVE: a missing selector is refused naming action', () => refused({}, /action/));
 await check('NEGATIVE: missing keys are refused per action', async () => {
   await refused({ action: 'create_page' }, /name.*required for action: create_page/);
@@ -85,6 +95,60 @@ await check('NEGATIVE: missing keys are refused per action', async () => {
   await refused({ action: 'rename_page', page_id: P1 }, /name.*required for action: rename_page/);
   await refused({ action: 'delete_page' }, /page_id.*required for action: delete_page/);
   await refused({ action: 'reset_page' }, /page_id.*required for action: reset_page/);
+});
+await check('NEGATIVE: missing keys of the widget actions', async () => {
+  await refused({ action: 'add_widget', widget_type: 'net-worth-card' }, /page_id.*required for action: add_widget/);
+  await refused({ action: 'add_widget', page_id: P1 }, /widget_type.*required for action: add_widget/);
+  await refused({ action: 'update_widget', meta: {} }, /widget_id.*required for action: update_widget/);
+  await refused({ action: 'update_widget', widget_id: W1 }, /meta.*required for action: update_widget/);
+  await refused({ action: 'remove_widget' }, /widget_id.*required for action: remove_widget/);
+  await refused({ action: 'copy_widget', widget_id: W1 }, /page_id.*required for action: copy_widget/);
+  await refused({ action: 'copy_widget', page_id: P1 }, /widget_id.*required for action: copy_widget/);
+  await refused({ action: 'update_layout', layout: [] }, /page_id.*required for action: update_layout/);
+  await refused({ action: 'update_layout', page_id: P1 }, /layout.*required for action: update_layout/);
+});
+await check('NEGATIVE: add_widget refuses a caller id, and the other cross-action keys', async () => {
+  await refused({ action: 'add_widget', page_id: P1, widget_type: 'net-worth-card', widget_id: W1 }, /widget_id.*not valid for action: add_widget/);
+  await refused({ action: 'remove_widget', widget_id: W1, page_id: P1 }, /page_id.*not valid for action: remove_widget/);
+  await refused({ action: 'update_widget', widget_id: W1, meta: {}, widget_type: 'markdown-card' }, /widget_type.*not valid for action: update_widget/);
+  await refused({ action: 'update_widget', widget_id: W1, meta: {}, x: 1 }, /x.*not valid for action: update_widget/);
+  await refused({ action: 'create_page', name: 'x', meta: {} }, /meta.*not valid for action: create_page/);
+});
+await check('NEGATIVE: add_widget geometry and type', async () => {
+  const base = { action: 'add_widget', page_id: P1, widget_type: 'net-worth-card' };
+  await refused({ ...base, widget_type: 'bogus-card' }, /widget_type/);
+  await refused({ ...base, x: 1 }, /give both, or neither/);
+  await refused({ ...base, y: 1 }, /give both, or neither/);
+  await refused({ ...base, x: 9, y: 0 }, /x \+ width must be at most 12 \(width is 4 when omitted\)/);
+  await refused({ ...base, x: 8, y: 0, width: 5 }, /x \+ width must be at most 12/);
+  await refused({ ...base, x: 12, y: 0 }, /x must be an integer from 0 to 11/);
+  await refused({ ...base, width: 13 }, /width must be an integer from 1 to 12/);
+  await refused({ ...base, height: 0 }, /height must be an integer from 1 to 100/);
+  await refused({ ...base, width: 2.5 }, /width/);
+  await expectCall({ ...base, x: 8, y: 0 }, 'actual_dashboard_widgets_add', { page_id: P1, widget_type: 'net-worth-card', x: 8, y: 0 });
+});
+await check('NEGATIVE: meta rules, with the same words as the legacy schema and the adapter', async () => {
+  const md = { action: 'add_widget', page_id: P1, widget_type: 'markdown-card' };
+  await refused(md, /meta.content is required for markdown-card/);
+  await refused({ ...md, meta: null }, /meta.content is required for markdown-card/);
+  await refused({ ...md, meta: { content: 1 } }, /meta.content must be a string/);
+  await refused({ ...md, meta: { content: 'a', text_align: 'x' } }, /left, right or center/);
+  await refused({ action: 'add_widget', page_id: P1, widget_type: 'custom-report', meta: { id: 'x' } }, /meta.id must be the UUID/);
+  await refused({ action: 'add_widget', page_id: P1, widget_type: 'summary-card', meta: { content: '{x' } }, /parses as JSON/);
+  await refused({ action: 'add_widget', page_id: P1, widget_type: 'net-worth-card', meta: [] }, /meta must be a JSON object/);
+  await refused({ action: 'add_widget', page_id: P1, widget_type: 'net-worth-card', meta: { s: 'x'.repeat(20000) } }, /at most 20000 bytes/);
+  await refused({ action: 'update_widget', widget_id: W1, meta: [] }, /meta must be a JSON object/);
+  await refused({ action: 'update_widget', widget_id: W1, meta: 'text' }, /meta must be a JSON object/);
+  await refused({ action: 'update_widget', widget_id: 'nope', meta: {} }, /Invalid dashboard widget ID format/);
+});
+await check('NEGATIVE: update_layout needs exactly the five keys per entry, a bounded count and no duplicates', async () => {
+  const e = { widget_id: W1, x: 0, y: 0, width: 4, height: 2 };
+  await refused({ action: 'update_layout', page_id: P1, layout: [] }, /layout/);
+  await refused({ action: 'update_layout', page_id: P1, layout: [{ widget_id: W1, x: 0, y: 0, width: 4 }] }, /layout/);
+  await refused({ action: 'update_layout', page_id: P1, layout: [{ ...e, type: 'markdown-card' }] }, /layout/);
+  await refused({ action: 'update_layout', page_id: P1, layout: [e, e] }, /listed twice/);
+  await refused({ action: 'update_layout', page_id: P1, layout: [{ ...e, x: 9 }] }, /x \+ width must be at most 12/);
+  await refused({ action: 'update_layout', page_id: P1, layout: Array.from({ length: 101 }, (_, i) => ({ ...e, widget_id: `223e4567-e89b-42d3-a456-${String(i).padStart(12, '0')}` })) }, /at most 100/);
 });
 await check('NEGATIVE: a key from another action is refused and names where it is valid', async () => {
   await refused({ action: 'create_page', name: 'x', page_id: P1 }, /page_id.*not valid for action: create_page/);
@@ -101,9 +165,10 @@ await check('NEGATIVE: empty and 256 character names and a malformed page_id are
   await refused({ action: 'reset_page', page_id: 'nope' }, /Invalid dashboard page ID format/);
   await expectCall({ action: 'create_page', name: 'x'.repeat(255) }, 'actual_dashboard_pages_create', { name: 'x'.repeat(255) });
 });
-await check('NEGATIVE: null is refused for every field', async () => {
+await check('NEGATIVE: null is refused for every field except meta, where it clears', async () => {
   await refused({ action: 'create_page', name: null }, /name/);
   await refused({ action: 'delete_page', page_id: null }, /page_id/);
+  await refused({ action: 'remove_widget', widget_id: null }, /widget_id/);
 });
 
 await check('the last-page refusal reads in compact words, not legacy tool names', async () => {
@@ -138,8 +203,10 @@ await check('published schema: flat, action required, no oneOf or anyOf, every p
   assert.strictEqual(js.anyOf, undefined);
   assert.ok(!/oneOf|anyOf/.test(JSON.stringify(js.properties)), 'no oneOf or anyOf in any property');
   assert.deepStrictEqual(js.required, ['action']);
-  assert.deepStrictEqual(js.properties.action.enum, ['create_page', 'rename_page', 'delete_page', 'reset_page']);
-  assert.deepStrictEqual(Object.keys(js.properties).sort(), ['action', 'name', 'page_id']);
+  assert.deepStrictEqual(js.properties.action.enum, ['create_page', 'rename_page', 'delete_page', 'reset_page', 'add_widget', 'update_widget', 'remove_widget', 'copy_widget', 'update_layout']);
+  assert.deepStrictEqual(Object.keys(js.properties).sort(), ['action', 'height', 'layout', 'meta', 'name', 'page_id', 'widget_id', 'widget_type', 'width', 'x', 'y']);
+  assert.deepStrictEqual(js.properties.meta.type, ['object', 'null'], 'meta is a plain type list, not an anyOf');
+  assert.strictEqual(js.properties.widget_type.enum.length, 14);
   for (const [k, v] of Object.entries(js.properties)) {
     if (k === 'action') continue;
     assert.ok(v.description, `${k} has no description`);
@@ -147,12 +214,12 @@ await check('published schema: flat, action required, no oneOf or anyOf, every p
   }
 });
 await check('description: Returns, every action, DESTRUCTIVE, no legacy name', () => {
-  for (const w of ['Returns', 'list_entities', 'create_page:', 'rename_page:', 'delete_page:', 'reset_page:', 'DESTRUCTIVE']) assert.ok(spec.description.includes(w), w);
+  for (const w of ['Returns', 'list_entities', 'create_page:', 'rename_page:', 'delete_page:', 'reset_page:', 'add_widget:', 'update_widget:', 'remove_widget:', 'copy_widget:', 'update_layout:', 'DESTRUCTIVE']) assert.ok(spec.description.includes(w), w);
   assert.ok(!/actual_/.test(spec.description));
 });
-await check('page part of the description stays about a third of the per-tool ceiling, leaving room for #708', () => {
+await check('the whole entry with nine actions stays under the 4090 byte per-tool ceiling', () => {
   const size = Buffer.byteLength(JSON.stringify({ name: tool.name, description: tool.description, inputSchema: z.toJSONSchema(tool.inputSchema) }));
-  assert.ok(size < 1500, String(size));
+  assert.ok(size < 4090, String(size));
 });
 await check('annotations: destructive write tool, not open-world, hints only', () => {
   assert.deepStrictEqual(annotationsFor('manage_dashboards'), { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false });
@@ -160,9 +227,11 @@ await check('annotations: destructive write tool, not open-world, hints only', (
   assert.strictEqual(annotationsFor('actual_dashboard_pages_reset').destructiveHint, true);
   assert.strictEqual(annotationsFor('actual_dashboard_pages_create').destructiveHint, false);
   assert.strictEqual(annotationsFor('actual_dashboard_pages_rename').destructiveHint, false);
+  assert.strictEqual(annotationsFor('actual_dashboard_widgets_remove').destructiveHint, true);
+  for (const n of ['actual_dashboard_widgets_add', 'actual_dashboard_widgets_update', 'actual_dashboard_widgets_copy', 'actual_dashboard_layout_update']) assert.strictEqual(annotationsFor(n).destructiveHint, false, n);
 });
-await check('compactLegacyNames covers the four targets, all write-capable', () => {
-  assert.deepStrictEqual([...compactLegacyNames(spec)].sort(), ['actual_dashboard_pages_create', 'actual_dashboard_pages_delete', 'actual_dashboard_pages_rename', 'actual_dashboard_pages_reset']);
+await check('compactLegacyNames covers the nine targets, all write-capable', () => {
+  assert.deepStrictEqual([...compactLegacyNames(spec)].sort(), ['actual_dashboard_layout_update', 'actual_dashboard_pages_create', 'actual_dashboard_pages_delete', 'actual_dashboard_pages_rename', 'actual_dashboard_pages_reset', 'actual_dashboard_widgets_add', 'actual_dashboard_widgets_copy', 'actual_dashboard_widgets_remove', 'actual_dashboard_widgets_update']);
   for (const n of compactLegacyNames(spec)) assert.ok(WRITE_CAPABLE.has(n), n);
 });
 

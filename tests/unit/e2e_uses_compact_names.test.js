@@ -92,6 +92,11 @@ const LEGACY_SMOKE = [
   'actual_dashboard_pages_rename', // #707
   'actual_dashboard_pages_delete', // #707
   'actual_dashboard_pages_reset', // #707
+  'actual_dashboard_widgets_add', // #708: the legacy widget and layout write tools next to their compact rows
+  'actual_dashboard_widgets_update', // #708
+  'actual_dashboard_widgets_remove', // #708
+  'actual_dashboard_widgets_copy', // #708
+  'actual_dashboard_layout_update', // #708
   'actual_notes_get',
   'actual_categories_get_automations', // #840: the experimental read tool, published only with MCP_EXPERIMENTAL
   'actual_budgets_apply_templates', // #841: experimental template writes, published only with MCP_EXPERIMENTAL

@@ -289,7 +289,7 @@ Per compact tool, the fields per selector value. "Legacy tool" is without the `a
 | `import` | `budgets_import` | none | path, base64, type, filename | exactly one of path and base64; `type` has no default here (the legacy default `actual` applies); adds a new local copy and normally uploads a NEW server budget file that no tool removes; replaces nothing, and the session stays on its own configured budget (#687) |
 | `export` | `budgets_export` | none | filename | writes a .zip into the server export directory and overwrites a file of the same name; the contents are not returned |
 
-**`manage_dashboards`** (selector `action`, required; #707)
+**`manage_dashboards`** (selector `action`, required; #707, #708)
 
 | Value | Legacy tool (without `actual_`) | Required fields | Optional fields | Notes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -297,8 +297,13 @@ Per compact tool, the fields per selector value. "Legacy tool" is without the `a
 | `rename_page` | `dashboard_pages_rename` | page_id, name | none | an unknown page is refused (upstream would create a ghost page) |
 | `delete_page` | `dashboard_pages_delete` | page_id | none | DESTRUCTIVE; the only remaining page is refused with a conflict |
 | `reset_page` | `dashboard_pages_reset` | page_id | none | DESTRUCTIVE; replaces the widgets with the 12 defaults, no undo |
+| `add_widget` | `dashboard_widgets_add` | page_id, widget_type | meta, x, y, width, height | returns `{ id, success }` with a generated id (a caller `widget_id` is refused); `x` and `y` come together or not at all (neither: end of page); `x + width` at most 12; `meta` rules per type, at most 20000 bytes and 10 levels; not retried |
+| `update_widget` | `dashboard_widgets_update` | widget_id, meta | none | replaces the whole `meta` (`null` clears it); the rules are those of the widget's stored type; an unknown widget is refused (upstream would create a ghost row) |
+| `remove_widget` | `dashboard_widgets_remove` | widget_id | none | DESTRUCTIVE; an unknown widget is refused (upstream is silent) |
+| `copy_widget` | `dashboard_widgets_copy` | widget_id, page_id | none | copies onto the target page, at the end; an unknown widget or page is refused; not idempotent, not retried; the new id is not returned |
+| `update_layout` | `dashboard_layout_update` | page_id, layout | none | 1 to 100 entries of widget_id, x, y, width, height, all required; every widget must be on the page and none may repeat, otherwise nothing is written; type and meta are untouched |
 
-The keys are `page_id` and `name`, never a plain `id`, so a later widget action can add `widget_id` to the same tool.
+The keys are `page_id`, `name` and `widget_id`, never a plain `id`, so the one tool names both kinds of id. The whole published entry stays under the per-tool size ceiling with nine actions.
 
 ## Prompt visibility per surface (#660)
 

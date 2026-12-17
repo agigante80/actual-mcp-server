@@ -320,9 +320,9 @@ await check('WRITE_CAPABLE matches the adapter call graph for every registered t
   assert.deepStrictEqual(problems, []);
 });
 
-await check('WRITE_CAPABLE is pinned at 55 and includes the four queue-bypassing mutators', () => {
-  // #514: 47 to 48 with actual_transactions_merge. #841: 48 to 50 with actual_budgets_apply_templates and actual_budgets_run_cleanup. #842: 50 to 51 with actual_categories_set_automations. #707: 51 to 55 with the four dashboard page writes.
-  assert.strictEqual(WRITE_CAPABLE.size, 55);
+await check('WRITE_CAPABLE is pinned at 60 and includes the four queue-bypassing mutators', () => {
+  // #514: 47 to 48 with actual_transactions_merge. #841: 48 to 50 with actual_budgets_apply_templates and actual_budgets_run_cleanup. #842: 50 to 51 with actual_categories_set_automations. #707: 51 to 55 with the four dashboard page writes. #708: 55 to 60 with the four widget writes and the layout update.
+  assert.strictEqual(WRITE_CAPABLE.size, 60);
   for (const n of NON_QUEUE_MUTATORS) assert.ok(WRITE_CAPABLE.has(n), `${n} must be write-capable`);
 });
 

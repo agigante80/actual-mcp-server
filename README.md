@@ -124,12 +124,12 @@ npx actual-mcp-server --http
 ## Verify your setup
 
 1. In a new conversation in your client, ask: "List my Actual Budget accounts and their balances." You should get your accounts back.
-2. Over HTTP, `tools/list` should return **15 tools over 95 operations** (the default compact surface; under `MCP_TOOL_SURFACE=legacy` it returns the `actual_*` tools instead, so the number is much higher). The count comes from that HTTP check: the stdio `initialize` probe lists no tools.
+2. Over HTTP, `tools/list` should return **15 tools over 100 operations** (the default compact surface; under `MCP_TOOL_SURFACE=legacy` it returns the `actual_*` tools instead, so the number is much higher). The count comes from that HTTP check: the stdio `initialize` probe lists no tools.
 3. For a stdio client, check the server by hand before blaming the client: send one `initialize` request and look for `serverInfo` in the reply. The command is in [verify your setup](docs/guides/clients/README.md#verify) in the client guide.
 
 ## Under the hood
 
-**15 tools over 95 operations** covering accounts, transactions, budgets, rules, schedules and more, over stdio or HTTP, with Bearer token or OIDC auth, per-user budget access, up to 15 concurrent sessions, and automatic retry of transient Actual errors (3 attempts, exponential backoff; deletes and merges are never retried).
+**15 tools over 100 operations** covering accounts, transactions, budgets, rules, schedules and more, over stdio or HTTP, with Bearer token or OIDC auth, per-user budget access, up to 15 concurrent sessions, and automatic retry of transient Actual errors (3 attempts, exponential backoff; deletes and merges are never retried).
 
 ## Privacy
 
@@ -177,12 +177,12 @@ Amounts are integer cents and dates are `YYYY-MM-DD` strings. Each tool takes an
 - **`manage_rules`**: Create, upsert, change or delete the rules that categorize imported transactions. Example prompt: "Make a rule that files every Spotify transaction under Subscriptions."
 - **`manage_schedules`**: Create, change or delete one-off and recurring scheduled transactions. Example prompt: "Schedule my $900 rent on the first of every month."
 - **`manage_budget_files`**: Switch the active budget, import a budget file or export the active budget. Example prompt: "Export my budget to a file."
-- **`manage_dashboards`**: Create, rename, delete or reset dashboard pages. Example prompt: "Add a dashboard page called Yearly overview."
+- **`manage_dashboards`**: Create, rename, delete or reset dashboard pages; add, change, remove or copy widgets; set the layout. Example prompt: "Add a dashboard page called Yearly overview."
 <!-- END GENERATED: capabilities-tools -->
 
 ### Reducing the tool surface
 
-By default the server serves 15 tools over 95 operations (the compact surface, `MCP_TOOL_SURFACE=compact`). Set `MCP_TOOL_SURFACE=legacy` to publish the `actual_*` tools instead, one per operation; the toolset names and counts in the table below are operations, and a compact tool is listed when at least one operation behind it is selected. A call to an operation a toolset leaves out is refused naming `MCP_TOOLSETS`. A tool that is not published is also refused if a client calls it by name. Four experimental operations need `MCP_EXPERIMENTAL=budget_automations`.
+By default the server serves 15 tools over 100 operations (the compact surface, `MCP_TOOL_SURFACE=compact`). Set `MCP_TOOL_SURFACE=legacy` to publish the `actual_*` tools instead, one per operation; the toolset names and counts in the table below are operations, and a compact tool is listed when at least one operation behind it is selected. A call to an operation a toolset leaves out is refused naming `MCP_TOOLSETS`. A tool that is not published is also refused if a client calls it by name. Four experimental operations need `MCP_EXPERIMENTAL=budget_automations`.
 
 <!-- BEGIN GENERATED: tools-summary -->
 <!-- Generated from dist/src/lib/toolsets.js by `npm run docs:gen`. Do not edit. -->
@@ -194,7 +194,7 @@ By default the server serves 15 tools over 95 operations (the compact surface, `
 | `budget` | 14 | Budget months, amounts, carryover, holds, transfers, batch updates and notes |
 | `rules` | 7 | Rules and payee rules, including `actual_rules_create_batch` |
 | `schedules` | 5 | Scheduled transactions |
-| `structure` | 25 | Accounts, account groups, categories, category groups, payees and tags |
+| `structure` | 30 | Accounts, account groups, categories, category groups, payees and tags |
 | `query` | 1 | `actual_query_run` (SELECT only) |
 | `admin` | 6 | Budget switching, import, export, bank sync and session management |
 
@@ -202,7 +202,7 @@ On the default compact surface the `chat` preset publishes 6 tools: `get_context
 
 With `MCP_TOOL_SURFACE=legacy` the `chat` preset publishes 16 tools: `actual_get_context`, `actual_query_run`, `actual_transactions_update_batch`, `actual_budget_updates_batch`, `actual_rules_create_batch`, `actual_transactions_create`, `actual_transactions_update`, `actual_transactions_delete`, `actual_rules_create`, `actual_budgets_transfer`, `actual_budgets_set_amount`, `actual_budgets_get_month`, `actual_budgets_get_months`, `actual_server_info`, `actual_server_get_version` and `actual_preferences_get`.
 
-`MCP_READ_ONLY=true` publishes 6 compact tools (`get_context`, `list_entities`, `search_transactions`, `summarize_transactions`, `list_budget_months` and `run_query`); every tool that can write is hidden whole. With `MCP_TOOL_SURFACE=legacy` it hides and refuses 55 write-capable tools and leaves 39 published.
+`MCP_READ_ONLY=true` publishes 6 compact tools (`get_context`, `list_entities`, `search_transactions`, `summarize_transactions`, `list_budget_months` and `run_query`); every tool that can write is hidden whole. With `MCP_TOOL_SURFACE=legacy` it hides and refuses 60 write-capable tools and leaves 39 published.
 <!-- END GENERATED: tools-summary -->
 
 How large the `tools/list` response is for each choice, so you can pick for a small tool budget:
@@ -211,10 +211,10 @@ How large the `tools/list` response is for each choice, so you can pick for a sm
 <!-- Generated from scripts/docs/tools-list-sizes.json by `npm run docs:gen`. Do not edit. -->
 | Configuration | Tools | `tools/list` bytes | KiB |
 |---------------|-------|--------------------|-----|
-| Compact surface (default) | 15 | 45567 | 44.5 |
+| Compact surface (default) | 15 | 47306 | 46.2 |
 | Compact, `MCP_TOOLSETS=chat` | 6 | 14774 | 14.4 |
 | Compact, `MCP_READ_ONLY=true` | 6 | 18754 | 18.3 |
-| `MCP_TOOL_SURFACE=legacy` | 91 | 133971 | 130.8 |
+| `MCP_TOOL_SURFACE=legacy` | 96 | 141975 | 138.6 |
 | Legacy, `MCP_TOOLSETS=chat` | 16 | 29999 | 29.3 |
 | Legacy, `MCP_READ_ONLY=true` | 39 | 48664 | 47.5 |
 
