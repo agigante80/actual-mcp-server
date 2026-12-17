@@ -58,6 +58,8 @@ const {
   updateSchedule: rawUpdateScheduleUnguarded,
   deleteSchedule: rawDeleteScheduleUnguarded,
   getTags: rawGetTags,
+  getDashboardPages: rawGetDashboardPages,
+  getDashboardWidgets: rawGetDashboardWidgets,
   createTag: rawCreateTagUnguarded,
   updateTag: rawUpdateTagUnguarded,
   deleteTag: rawDeleteTagUnguarded,
@@ -6170,6 +6172,49 @@ export async function getTags(): Promise<any[]> {
   });
 }
 
+/** #706: `tombstone` is always false in a listing, so it is dropped; every other field is kept. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function shapeDashboardRow(row: any): any {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { tombstone: _tombstone, ...rest } = row;
+  return rest;
+}
+
+/** #706: the pages of the dashboard in display order (sort_order, then id). */
+export async function getDashboardPages(): Promise<any[]> {
+  return withActualApi(async () => {
+    observability.incrementToolCall('actual.dashboard_pages.get').catch(() => {});
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pages = await withConcurrency(() => retry(() => rawGetDashboardPages() as Promise<any[]>, { retries: 2, backoffMs: 200 }));
+    return pages
+      .map(shapeDashboardRow)
+      .sort((a, b) => (a.sort_order - b.sort_order) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  });
+}
+
+/**
+ * #706: widgets of every page, or of one page. Upstream answers an unknown page id with [], which
+ * a model would read as "an empty page", so with a page id the pages are read first, in the SAME
+ * session with the raw call (never through getDashboardPages: that would nest sessions), and an
+ * unlisted id is refused.
+ */
+export async function getDashboardWidgets(pageId?: string): Promise<any[]> {
+  return withActualApi(async () => {
+    observability.incrementToolCall('actual.dashboard_widgets.get').catch(() => {});
+    if (pageId !== undefined) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pages = await withConcurrency(() => retry(() => rawGetDashboardPages() as Promise<any[]>, { retries: 2, backoffMs: 200 }));
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if (!pages.some((p: any) => p.id === pageId)) {
+        throw new NotFoundRefusal('Dashboard page', pageId, 'actual_dashboard_pages_list');
+      }
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const widgets = await withConcurrency(() => retry(() => rawGetDashboardWidgets(pageId) as Promise<any[]>, { retries: 2, backoffMs: 200 }));
+    return widgets.map(shapeDashboardRow);
+  });
+}
+
 export async function createTag(tag: { tag: string; color?: string; description?: string }): Promise<string> {
   observability.incrementToolCall('actual.tags.create').catch(() => {});
   return queueWriteOperation(async () => {
@@ -6833,6 +6878,8 @@ export default {
   updateAccountGroup,
   deleteAccountGroup,
   getTags,
+  getDashboardPages,
+  getDashboardWidgets,
   createTag,
   updateTag,
   deleteTag,

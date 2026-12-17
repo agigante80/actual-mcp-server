@@ -99,6 +99,8 @@ Two routes triggered together are refused as mutually exclusive, a trigger witho
 | schedule | `actual_schedules_get` | `name` to `actual_get_id_by_name`; `schedule_id`, `start`, `end`, `count` to `actual_schedules_dates` |
 | note | `actual_notes_get` (`id` required) | none |
 | budget_file | `actual_budgets_list_available` | `scope: "server"` to `actual_budgets_get_all` |
+| dashboard_page | `actual_dashboard_pages_list` | none |
+| dashboard_widget | `actual_dashboard_widgets_list` | none (`page_id` is the legacy name too) |
 
 Parity counting (`tests/unit/compact_mapping_parity.test.js`): a legacy tool is mapped when some row or route of a compact tool targets it, and it must belong to exactly one compact tool. Several rows or routes of the same tool may share a target, so `actual_entities_search` and `actual_get_id_by_name` are counted once, under `list_entities`, however many types route to them.
 
@@ -156,6 +158,8 @@ Per compact tool, the fields per selector value. "Legacy tool" is without the `a
 | `category_group` | `category_groups_get` | none | none |  |
 | `payee` | `payees_get` | none | query, match_type, limit, name, sort | same routing (type payees); `sort: "frequency"` -> actual_payees_common_list (and then no other field is allowed) |
 | `tag` | `tags_list` | none | none |  |
+| `dashboard_page` | `dashboard_pages_list` | none | none |  |
+| `dashboard_widget` | `dashboard_widgets_list` | none | page_id | forwarded as is (#706) |
 | `rule` | `rules_get` | none | payee_id | `payee_id` -> actual_payee_rules_get (legacy `payeeId`) |
 | `schedule` | `schedules_get` | none | name, schedule_id, start, end, count | `name` -> actual_get_id_by_name with type schedules; `schedule_id` (+`start`, `end`, `count`) -> actual_schedules_dates |
 | `note` | `notes_get` | id | none | id is an entity id or `budget-YYYY-MM` |

@@ -81,6 +81,8 @@ const READ_ONLY = new Set<string>([
   'actual_categories_get',
   'actual_categories_get_automations',
   'actual_category_groups_get',
+  'actual_dashboard_pages_list',
+  'actual_dashboard_widgets_list',
   'actual_entities_search',
   'actual_get_context',
   'actual_get_id_by_name',

@@ -86,6 +86,8 @@ const LEGACY_SMOKE = [
   'actual_budgets_get_months',
   'actual_budgets_list_available',
   'actual_tags_list',
+  'actual_dashboard_pages_list', // #706: the legacy read tools next to their compact rows
+  'actual_dashboard_widgets_list', // #706
   'actual_notes_get',
   'actual_categories_get_automations', // #840: the experimental read tool, published only with MCP_EXPERIMENTAL
   'actual_budgets_apply_templates', // #841: experimental template writes, published only with MCP_EXPERIMENTAL

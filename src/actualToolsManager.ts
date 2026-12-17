@@ -99,6 +99,8 @@ const IMPLEMENTED_TOOLS = [
   'actual_entities_search',
   'actual_server_get_version',
   'actual_tags_list',
+  'actual_dashboard_pages_list',
+  'actual_dashboard_widgets_list',
   'actual_tags_create',
   'actual_tags_update',
   'actual_tags_delete',

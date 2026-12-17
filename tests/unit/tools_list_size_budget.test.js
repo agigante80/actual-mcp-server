@@ -144,7 +144,9 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
 // #867: +304 bytes, a range bound is a number or a date on the four legacy rule tools, and the value text says which.
-const TOTAL_CEILING = 128842;
+// #706: +1,473 bytes, the two dashboard list tools (default list 128,834 to 130,307). list_entities is
+// kept under the per-tool ceiling by shorter wording; see COMPACT_TOTAL_CEILING.
+const TOTAL_CEILING = 130315;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -179,7 +181,8 @@ const PER_TOOL_CEILING = 4090;
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
 // #867: +304 bytes, see TOTAL_CEILING.
-const EXPERIMENTAL_TOTAL_CEILING = 137555;
+// #706: +1,473 bytes, see TOTAL_CEILING (feature-on list 139,020).
+const EXPERIMENTAL_TOTAL_CEILING = 139028;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -211,7 +214,10 @@ const EXPERIMENTAL_TOTAL_CEILING = 137555;
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +86 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
 // #867: +32 bytes, manage_rules says date takes isbetween with two dates.
-const COMPACT_TOTAL_CEILING = 46686;
+// #706: the compact total is 46,867 bytes with the feature on: list_entities names two more types and takes
+// page_id, and some of its older wording was cut to stay under PER_TOOL_CEILING (4,072 bytes by default,
+// 4,089 with the feature on).
+const COMPACT_TOTAL_CEILING = 46875;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 

@@ -32,6 +32,8 @@ console.log('Running generated tools smoke tests');
   apiDefault.deleteSchedule = async () => {};
   apiDefault.deletePayee = async () => {};
   apiDefault.getTags = async () => [{ id: '00000000-0000-0000-0000-0000000000aa', tag: 'groceries' }];
+  apiDefault.getDashboardPages = async () => [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384, tombstone: false }];
+  apiDefault.getDashboardWidgets = async () => [];
   // #429 account groups
   apiDefault.getAccountGroups = async () => [{ id: '00000000-0000-0000-0000-0000000000bb', name: 'Savings', sort_order: 0 }];
   apiDefault.createAccountGroup = async () => '00000000-0000-0000-0000-0000000000bb';
@@ -157,6 +159,8 @@ console.log('Running generated tools smoke tests');
     getScheduleDates: { schedule_id: '00000000-0000-0000-0000-000000000099', name: 'Rent', dates: ['2026-04-01'], count: 1, truncated: false },
     createTransfer: { success: true, from_id: '00000000-0000-0000-0000-000000000003', to_id: null },
     getTags: [{ id: '00000000-0000-0000-0000-0000000000aa', tag: 'groceries' }],
+    getDashboardPages: [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384 }],
+    getDashboardWidgets: [],
     getAccountGroups: [{ id: '00000000-0000-0000-0000-0000000000bb', name: 'Savings', sort_order: 0 }],
     createAccountGroup: '00000000-0000-0000-0000-0000000000bb',
     updateAccountGroup: undefined,
@@ -283,6 +287,7 @@ console.log('Running generated tools smoke tests');
   if (name.includes('schedules_delete')) inputExample.id = '00000000-0000-0000-0000-000000000099';
   if (name.includes('schedules_dates')) inputExample.schedule_id = '00000000-0000-0000-0000-000000000099';
   if (name.includes('transfers_create')) inputExample.from_account = '11111111-1111-1111-1111-111111111111', inputExample.to_account = '22222222-2222-2222-2222-222222222222', inputExample.amount = 5000, inputExample.date = '2025-01-15';
+  if (name.includes('dashboard_widgets_list')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d1';
   if (name.includes('tags_create')) inputExample.tag = 'groceries';
   if (name.includes('tags_update')) inputExample.id = '00000000-0000-0000-0000-0000000000aa', inputExample.tag = 'food';
   if (name.includes('tags_delete')) inputExample.id = '00000000-0000-0000-0000-0000000000aa';
@@ -491,7 +496,7 @@ console.log('Running generated tools smoke tests');
         if (typeof res?.message !== 'string') shapeErr(`expected message string`);
       }
       // tags_list / payees_common_list: createTool wraps array in { result }
-      if (n === 'tags_list' || n === 'payees_common_list') {
+      if (n === 'tags_list' || n === 'payees_common_list' || n === 'dashboard_pages_list' || n === 'dashboard_widgets_list') {
         if (!Array.isArray(res?.result)) shapeErr(`expected { result: array }`);
       }
       // tags_create: createTool wraps returned id in { result }

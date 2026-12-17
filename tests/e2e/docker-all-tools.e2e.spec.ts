@@ -4690,6 +4690,41 @@ test.describe('Docker E2E - compact get_context and list_entities (#672)', () =>
     expect(Array.isArray(await mcp.call('list_entities', { type: 'budget_file', scope: 'server' }))).toBe(true);
   });
 
+  // #706: dashboard reads. The default page and its widgets exist in every budget (the server image is 26.12.0 or later).
+  test('list_entities - dashboard_page lists the pages in display order without tombstone, and dashboard_widget lists their widgets (#706)', async ({ mcp }) => {
+    const pages = (await mcp.call('list_entities', { type: 'dashboard_page' })) as any[];
+    expect(Array.isArray(pages) && pages.length >= 1, `a budget has at least one page: ${JSON.stringify(pages)}`).toBe(true);
+    for (const p of pages) {
+      expect(Object.keys(p).sort(), 'a page carries id, name and sort_order only').toEqual(['id', 'name', 'sort_order']);
+    }
+    const orders = pages.map((p) => p.sort_order as number);
+    expect(orders, 'pages are in display order').toEqual([...orders].sort((a, b) => a - b));
+    const page = pages[0];
+    const own = (await mcp.call('list_entities', { type: 'dashboard_widget', page_id: page.id })) as any[];
+    expect(Array.isArray(own), 'the widgets of a page are a list').toBe(true);
+    for (const w of own) {
+      expect(w.dashboard_page_id).toBe(page.id);
+      expect(w, 'a widget has no tombstone').not.toHaveProperty('tombstone');
+      for (const k of ['id', 'type', 'x', 'y', 'width', 'height', 'meta']) expect(w, `widget field ${k}`).toHaveProperty(k);
+    }
+    const all = (await mcp.call('list_entities', { type: 'dashboard_widget' })) as any[];
+    expect(all.length).toBeGreaterThanOrEqual(own.length);
+    for (const w of own) expect(all.some((a) => a.id === w.id), 'the page widgets are among all widgets').toBe(true);
+  });
+
+  test('list_entities - an unknown dashboard page and a malformed page id are refused, and page_id is refused on another type (#706)', async ({ mcp }) => {
+    const unknown = '00000000-0000-4000-8000-0000000000ff';
+    await expect(mcp.call('list_entities', { type: 'dashboard_widget', page_id: unknown }))
+      .rejects.toThrow(new RegExp(`Dashboard page "${unknown}" not found`));
+    const raw = await mcp.raw('list_entities', { type: 'dashboard_widget', page_id: unknown });
+    expect(raw.isError).toBe(true);
+    expect(raw.content[0].text).toContain('list_entities with type dashboard_page');
+    await expect(mcp.call('list_entities', { type: 'dashboard_widget', page_id: 'not-an-id' }))
+      .rejects.toThrow(/Invalid dashboard page ID format \(expected UUID\)/);
+    await expect(mcp.call('list_entities', { type: 'payee', page_id: unknown }))
+      .rejects.toThrow(/page_id.*dashboard_widget/);
+  });
+
   test('list_entities - refuses query with name together, and an unknown type', async ({ mcp }) => {
     await expect(mcp.call('list_entities', { type: 'account', query: 'x', name: 'y' })).rejects.toThrow(/mutually exclusive/);
     await expect(mcp.call('list_entities', { type: 'transaction' })).rejects.toThrow();
@@ -7134,6 +7169,15 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
 
   test('actual_tags_list - answers', async ({ mcp }) => {
     expect(await mcp.call('actual_tags_list')).toBeDefined();
+  });
+
+  test('actual_dashboard_pages_list and actual_dashboard_widgets_list - answer, and an unknown page is refused (#706)', async ({ mcp }) => {
+    const pages = (await mcp.call('actual_dashboard_pages_list')) as any[];
+    expect(pages.length).toBeGreaterThanOrEqual(1);
+    const widgets = (await mcp.call('actual_dashboard_widgets_list', { page_id: pages[0].id })) as any[];
+    expect(widgets.every((w) => w.dashboard_page_id === pages[0].id)).toBe(true);
+    await expect(mcp.call('actual_dashboard_widgets_list', { page_id: '00000000-0000-4000-8000-0000000000ff' }))
+      .rejects.toThrow(/Dashboard page ".*" not found/);
   });
 
   test('actual_notes_get - returns a clear result for an id with no note', async ({ mcp }) => {

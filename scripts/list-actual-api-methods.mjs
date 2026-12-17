@@ -91,6 +91,9 @@ export const API_TO_TOOL = {
   exportBudget: 'actual_budgets_export',
   importBudget: 'actual_budgets_import',
   getPreferences: 'actual_preferences_get',
+  // dashboards (#706)
+  getDashboardPages: 'actual_dashboard_pages_list',
+  getDashboardWidgets: 'actual_dashboard_widgets_list',
   // tags (#184)
   getTags: 'actual_tags_list',
   createTag: 'actual_tags_create',

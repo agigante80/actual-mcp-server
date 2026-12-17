@@ -21,6 +21,7 @@ import { batchUncategorizedRulesUpsertTests } from './batch_uncategorized_rules_
 import { scheduleTests } from './schedule.js';
 import { scheduleDatesTests } from './schedule_dates.js';
 import { tagTests } from './tags.js';
+import { dashboardTests } from './dashboards.js';
 import { fail, skip, noteTolerated } from '../assert.js';
 
 /**
@@ -571,5 +572,7 @@ export async function fullTests(client, context, opts = {}) {
   // #451: tags are self-contained (no account, category or transaction), so they sit here in
   // `full` rather than in `extended`: the block WRITES, and extended is the read-heavier level.
   await tagTests(client, context);
+  // #706: read only, so it can sit anywhere in `full`.
+  await dashboardTests(client, context);
   await advancedTests(client, context, opts);
 }
