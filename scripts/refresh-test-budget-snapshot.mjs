@@ -41,6 +41,11 @@ const forbidden = (process.env.MCP_REFRESH_FORBIDDEN_SYNC_IDS || '').split(',').
 const dataRoot = resolve(process.env.REFRESH_DATA_ROOT || tmpdir());
 const maxReplay = Number(process.env.REFRESH_MAX_REPLAY || 200);
 const timeoutMs = Number(process.env.REFRESH_TIMEOUT_MS || 240000);
+// Upstream exports the whole budget before it uploads, which blocks this process for longer than the
+// 5 s the server keeps an idle connection. The upload then went out on the connection left by the
+// request before it, already closed by the server, and failed with EPIPE ("fetch failed") every time.
+// Idling first lets the client drop that connection itself, so the upload opens a new one.
+const settleMs = Number(process.env.REFRESH_SETTLE_MS || 6000);
 
 if (!designated) {
   console.error('refusing: MCP_TEST_BUDGET_SYNC_ID is unset, so no budget is designated disposable; nothing was written');
@@ -118,6 +123,7 @@ try {
   const fileBefore = await serverFile(first.lib);
   if (!fileBefore) throw new Error(`the server lists no file for ${redact(designated)}; upload-budget not sent`);
 
+  await new Promise((r) => setTimeout(r, settleMs));
   const res = await first.lib.send('upload-budget');
   if (res?.error) throw new Error(`upload-budget failed: ${res.error.reason || JSON.stringify(res.error)}`);
 
