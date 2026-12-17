@@ -35,6 +35,8 @@ let widgets = [];
 let reports = [];
 let calls = [];
 let failNextWrite = false;
+let witness; // set once the adapter is loaded; proves guard reads and the write share one drain
+const reads = new Set(); // which guards read during the operation under test
 // Every schema refusal as 'path: message', so a negative proves which field was refused and why.
 const why = (schema, v) => {
   const p = schema.safeParse(v);
@@ -43,15 +45,18 @@ const why = (schema, v) => {
 // A retry would make a second raw call, which succeeds: one call and an error prove there is none.
 const raw = (...call) => {
   calls.push(call);
+  witness.noteWrite();
   if (failNextWrite) { failNextWrite = false; throw new Error('network down'); }
 };
+const noteRead = (name) => { witness.noteRead(); reads.add(name); };
 const apiMod = await import('@actual-app/api');
 const apiDefault = (apiMod.default || apiMod);
 apiDefault.sync = async () => {};
-apiDefault.getDashboardPages = async () => pages.map((p) => ({ ...p }));
-apiDefault.getDashboardWidgets = async (pageId) => widgets.filter((w) => pageId === undefined || w.dashboard_page_id === pageId).map((w) => ({ ...w }));
+apiDefault.getDashboardPages = async () => { noteRead('pages'); return pages.map((p) => ({ ...p })); };
+apiDefault.getDashboardWidgets = async (pageId) => { noteRead('widgets'); return widgets.filter((w) => pageId === undefined || w.dashboard_page_id === pageId).map((w) => ({ ...w })); };
 // Applies the query's own table and id filter, so a guard that drops or mis-keys the filter is caught.
 apiDefault.runQuery = async (query) => {
+  noteRead('report');
   const { table, filterExpressions } = query.serialize();
   if (table !== 'custom_reports') return { data: [] };
   return { data: reports.map((id) => ({ id })).filter((row) => filterExpressions.every((f) => Object.entries(f).every(([k, v]) => row[k] === v))) };
@@ -65,6 +70,8 @@ apiDefault.updateDashboard = async (rows) => { raw('layout', rows); };
 const adapterMod = await import('../../dist/src/lib/actual-adapter.js');
 adapterMod._setSkipApiInitForTests(true);
 const adapter = adapterMod.default;
+const { makeCycleWitness } = await import('./helpers/write-cycle.mjs');
+witness = makeCycleWitness(adapterMod);
 const { NotFoundRefusal, ConflictRefusal, isPreflightRefusal } = await import('../../dist/src/lib/errors.js');
 const dash = await import('../../dist/src/lib/schemas/dashboards.js');
 const tools = {};
@@ -162,7 +169,15 @@ console.log('\n[#708] NEGATIVE add_widget');
   check(msg({ ...ok, widget_type: 'custom-report', meta: { id: 'nope' } })?.includes('meta.id must be the UUID'), 'custom-report with a non-uuid id is refused');
   check(t.safeParse({ ...ok, widget_type: 'custom-report', meta: { id: REPORT } }).success, 'custom-report with a uuid id passes the schema (the adapter checks it exists)');
   check(msg({ ...ok, widget_type: 'summary-card', meta: { content: '{not json' } })?.includes('parses as JSON'), 'summary-card content that is not JSON is refused');
-  check(t.safeParse({ ...ok, widget_type: 'summary-card', meta: { content: '{"a":1}' } }).success, 'summary-card content that is JSON passes');
+  check(t.safeParse({ ...ok, widget_type: 'summary-card', meta: { name: 'Total' } }).success, 'summary-card without content passes (the app uses a sum)');
+  for (const type of ['sum', 'avgPerMonth', 'avgPerYear', 'avgPerTransact', 'percentage']) {
+    check(msg({ ...ok, widget_type: 'summary-card', meta: { content: JSON.stringify({ type }) } }) === null, `summary-card content of type ${type} passes`);
+  }
+  for (const content of ['null', '{}', '[]', '5', '"sum"', '{"type":"median"}']) {
+    check(msg({ ...ok, widget_type: 'summary-card', meta: { content } })?.includes('must be a JSON object whose type is one of sum, avgPerMonth, avgPerYear, avgPerTransact, percentage'), `summary-card content ${content} is refused (the app cannot draw it)`);
+  }
+  const circular = {}; circular.self = circular;
+  check(dash.metaProblem('net-worth-card', circular) === 'meta must be plain JSON', 'a meta that cannot be serialised is refused');
   check(t.safeParse({ ...ok, widget_type: 'net-worth-card', meta: { anything: [1, 2], nested: { a: 1 } } }).success, 'other types pass any meta keys through');
   check(msg({ ...ok, meta: [1] })?.includes('meta must be a JSON object'), 'an array meta is refused');
   check(msg({ ...ok, meta: 'text' })?.includes('meta must be a JSON object'), 'a string meta is refused');
@@ -239,6 +254,7 @@ console.log('\n[#708] NEGATIVE update_widget');
   check(!fromSchema.success && fromSchema.error.issues[0].message === r.err?.message, 'add_widget and update_widget refuse a bad meta in the same words', r.err?.message);
 
   check(why(tools.widgets_update.inputSchema, { widget_id: W_ONE }).startsWith('meta: Invalid input'), 'schema: meta is required (null clears)');
+  check(why(tools.widgets_update.inputSchema, { widget_id: W_ONE, meta: undefined }) === 'meta: meta is required; send null to clear it', 'schema: an undefined meta is refused and names null', why(tools.widgets_update.inputSchema, { widget_id: W_ONE, meta: undefined }));
   check(tools.widgets_update.inputSchema.safeParse({ widget_id: W_ONE, meta: null }).success, 'schema: null meta is accepted');
   check(why(tools.widgets_update.inputSchema, { widget_id: W_ONE, meta: {}, type: 'x' }).startsWith(': Unrecognized key: "type"'), 'schema: a type key is refused');
   check(why(tools.widgets_update.inputSchema, { widget_id: 'nope', meta: {} }).startsWith('widget_id: Invalid dashboard widget ID format'), 'schema: a malformed widget_id is refused');
@@ -336,6 +352,23 @@ console.log('\n[#708] NEGATIVE update_layout');
   }
   check(why(t, { page_id: P_ONE, layout: [{ ...good, widget_id: 'nope' }] }).startsWith('layout.0.widget_id: Invalid dashboard widget ID format'), 'a malformed widget_id is refused');
   check(why(t, { layout: [good] }).startsWith('page_id: Invalid input'), 'page_id is required');
+}
+
+console.log('\n[#708] guard reads and the write share ONE write-queue drain');
+for (const [op, run, guards] of [
+  ['add', () => adapter.addDashboardWidget({ page_id: P_ONE, widget_type: 'custom-report', meta: { id: REPORT } }), ['pages', 'report']],
+  ['update', () => adapter.updateDashboardWidget(W_CR, { id: REPORT }), ['report', 'widgets']],
+  ['remove', () => adapter.removeDashboardWidget(W_TWO), ['widgets']],
+  ['copy', () => adapter.copyDashboardWidget(W_TWO, P_TWO), ['pages', 'widgets']],
+  ['layout', () => adapter.updateDashboardLayout(P_ONE, [{ widget_id: W_ONE, x: 0, y: 0, width: 4, height: 2 }]), ['pages', 'widgets']],
+]) {
+  setup();
+  reports = [REPORT];
+  reads.clear();
+  witness.reset();
+  const r = await attempt(run);
+  check(!r.err && witness.sharedOneCycle(), `${op}: read and write in one drain`, `${witness.describe()} ${r.err?.message ?? ''}`);
+  check([...reads].sort().join() === guards.join(), `${op}: every guard read`, [...reads].join());
 }
 
 console.log('\n[#708] NEGATIVE: a failed write is not retried');

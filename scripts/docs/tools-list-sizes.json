@@ -1,6 +1,6 @@
 {
   "compact": {
-    "bytes": 47306,
+    "bytes": 47312,
     "label": "Compact surface (default)",
     "tools": 15
   },
@@ -15,7 +15,7 @@
     "tools": 6
   },
   "legacy": {
-    "bytes": 141975,
+    "bytes": 141977,
     "label": "`MCP_TOOL_SURFACE=legacy`",
     "tools": 96
   },

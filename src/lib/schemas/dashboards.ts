@@ -53,6 +53,8 @@ export const gridHeight = range('height', 1, 100);
 export const widgetTypeSchema = z.enum(WIDGET_TYPES);
 
 const TEXT_ALIGNS: readonly unknown[] = ['left', 'right', 'center'];
+/** What the app's summary card can draw. Any other `type` makes it throw, and a content of `null` crashes it. */
+const SUMMARY_TYPES: readonly unknown[] = ['sum', 'avgPerMonth', 'avgPerYear', 'avgPerTransact', 'percentage'];
 const REQUIRED_META: Readonly<Record<string, { key: string }>> = {
   'markdown-card': { key: 'content' },
   'custom-report': { key: 'id' },
@@ -78,7 +80,7 @@ function deeperThan(value: unknown, limit: number): boolean {
  * Any type: a JSON object, at most 20,000 bytes serialised, at most 10 levels deep. markdown-card:
  * `content` is a string, `text_align` is left, right or center. custom-report: `id` is a UUID (that it
  * names a saved report is the adapter's check). summary-card: `content`, when present, is a string
- * that parses as JSON, because the app parses it. Every other key and type passes through unchecked.
+ * that parses as a JSON object with a supported `type`, because the app parses it and reads `type`. Every other key and type passes through unchecked.
  */
 export function metaProblem(type: string | undefined, meta: unknown): string | null {
   const required = type === undefined ? undefined : REQUIRED_META[type];
@@ -102,11 +104,14 @@ export function metaProblem(type: string | undefined, meta: unknown): string | n
     if (typeof m.id !== 'string' || !UUID_PATTERN.test(m.id)) return 'meta.id must be the UUID of a saved report';
   } else if (type === 'summary-card' && m.content !== undefined) {
     if (typeof m.content !== 'string') return 'meta.content must be a string';
+    let content: unknown;
     try {
-      JSON.parse(m.content);
+      content = JSON.parse(m.content);
     } catch {
       return 'meta.content must be a string that parses as JSON';
     }
+    const summaryType = content !== null && typeof content === 'object' ? (content as { type?: unknown }).type : undefined;
+    if (!SUMMARY_TYPES.includes(summaryType)) return `meta.content of a summary-card must be a JSON object whose type is one of ${SUMMARY_TYPES.join(', ')}`;
   }
   return null;
 }

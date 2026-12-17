@@ -116,8 +116,8 @@ function describe(ctx: DescriptionContext): string {
     'create_page: name. rename_page: page_id, name. ' +
     'delete_page: page_id; DESTRUCTIVE: its widgets go too; the only page is refused. ' +
     'reset_page: page_id; DESTRUCTIVE: widgets replaced by the 12 defaults. ' +
-    'add_widget: page_id, widget_type, optional meta, x with y (both or neither: end of page), width (4), height (2, sankey-card 3); 12 columns; id generated; markdown-card needs meta.content, custom-report meta.id; meta at most 20000 bytes, 10 levels. ' +
-    'update_widget: widget_id, meta (replaces the whole meta; null clears). ' +
+    'add_widget: page_id, widget_type, optional meta, x with y (or neither: end of page), width (4), height (2, sankey-card 3); 12 columns; id generated; markdown-card needs meta.content, custom-report meta.id; meta at most 20000 bytes, 10 levels. ' +
+    'update_widget: widget_id, meta (replaces it whole; null clears if no key needed). ' +
     'remove_widget: widget_id; DESTRUCTIVE. ' +
     'copy_widget: widget_id, page_id (target); copy goes last; not idempotent. ' +
     'update_layout: page_id, layout of widget_id, x, y, width, height (all five), x + width at most 12; every widget must be on the page. ' +

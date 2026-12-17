@@ -8,11 +8,11 @@ export default createTool({
   name: 'actual_dashboard_widgets_add',
   description:
     'Add a widget to a dashboard page of Actual Budget. page_id comes from actual_dashboard_pages_list. ' +
-    'widget_type is one of the 14 types; markdown-card needs meta.content (and may take meta.text_align left, right or center), ' +
-    'custom-report needs meta.id of a saved report, summary-card meta.content is a JSON string; other meta keys are not checked, ' +
-    'so copy the shape of an existing widget of that type. meta is at most 20,000 bytes and 10 levels deep. ' +
+    'widget_type is one of the 14 types; markdown-card needs meta.content (optional meta.text_align left, right or center), ' +
+    'custom-report needs meta.id of a saved report, summary-card meta.content is a JSON string like {"type":"sum"}; other meta keys are not checked, ' +
+    'so copy the shape of an existing widget of that type. meta: at most 20,000 bytes, 10 levels deep. ' +
     'Without x and y (give both or neither) the widget goes at the end of the page; width defaults to 4 and height to 2 (3 for sankey-card), ' +
-    'the grid has 12 columns. The id is generated and returned; overlap is not refused. Not idempotent. Returns { id, success: true }.',
+    'the grid has 12 columns. The id is generated; overlap is not refused. Not idempotent. Returns { id, success: true }.',
   schema: z
     .strictObject({
       page_id: CommonSchemas.dashboardPageId,

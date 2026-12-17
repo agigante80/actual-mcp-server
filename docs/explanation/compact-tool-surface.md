@@ -2,7 +2,7 @@
 
 **Status:** design record for #670, implemented by #671 to #682. #671 is implemented: the `MCP_TOOL_SURFACE` setting, the registry, the dispatcher and `callOperation`. #672 ships the first two compact tools, `get_context` and `list_entities`, plus routes (section 4d) and the section 4b rewrite of legacy names in error text. #673 ships `search_transactions` and `summarize_transactions`. #674 ships `list_budget_months` and `run_query`, the first tools with no selector (`selector: null` in the spec; a route trigger or the single action decides). #675 ships `manage_transactions` (rows 37 to 43), the first write tool: destructive, hidden under `MCP_READ_ONLY`, `null` accepted only for `update`, its strict id, date and amount rules enforced per action by the row refines because the published entry must stay under the 3900 byte cap; the section 4b rewrite of `result.error` was already in the dispatcher. #676 ships `manage_accounts`, `manage_categories`, `manage_payees` and `manage_tags` (rows 44 to 62, 71 to 73 and `notes_update` from action `set_note`): destructive, hidden under `MCP_READ_ONLY`, `entity` routes to the group tools and is never forwarded, `manage_accounts` is the one open-world compact tool (bank sync), and `notes_update` is the one legacy tool several compact tools may map, allowed by the parity test only from `set_note`. `compactInputSchema` now treats `x` and `x.optional()` as one declaration, so a key required in one action and optional in another stays typed. #677 ships `manage_rules` (rows 63 to 67) and `manage_schedules` (rows 68 to 70): both destructive and hidden under `MCP_READ_ONLY`, `nullAsAbsent` off, no `.default()` anywhere so an update never injects a legacy default, and the published schemas free of `anyOf`. A schedule `amount` and `date` publish a multi-type `type` and are checked as the real unions in the row refine; rule `conditions`, `actions` and `rules` publish loose typed items and the real legacy schemas run in the refine. Items inside `create_batch` `rules` keep their legacy camelCase keys (`conditionsOp`), and `conditions_op` inside an item is refused by name. `create_batch` keeps the legacy `{ result: { succeeded, failed, ... } }` wrapper because that tool is built with `createTool`. The stale `listTool` in the adapter is corrected to `actual_accounts_list`. #678 ships the last two, `manage_budget_months` (rows 74 to 79 and `notes_update` from action `set_note`) and `manage_budget_files` (rows 80 to 82), so all 15 compact tools have shipped. `manage_budget_months` is the one write tool that is not destructive (`destructiveHint` false) and is hidden under `MCP_READ_ONLY`; `manage_budget_files` is destructive (import adds a server budget file that no tool here can remove, which is why the hint stays although it replaces nothing, #687). `set_note` needs the new optional `build` hook on a `CompactTarget`, which derives the legacy arguments (`id` as `budget-<month>`) from the validated ones before rename, drop, wrap and fixed run. Both tools check the real rules (month shape, UUIDs, integer cents, positive hold and transfer amounts, the batch item schema, the import path or base64 exclusivity, the safe export filename) in per-action refines, so the published schemas stay typed and free of `anyOf`. `budget_name` is checked by a refine and never a regex (#293).
 
-The compact surface is a second public tool list of 15 tools with no `actual_` prefix, named `verb_noun` in snake_case, each fronting a group of the 85 existing tools through one dispatcher. The implementation tickets (#671 to #678, #679, #680, #681) cite this page for the mapping, the schemas and the naming rules. The delivery plan is in `docs/plans/compact-tool-surface.md`.
+The compact surface is a second public tool list of 15 tools with no `actual_` prefix, named `verb_noun` in snake_case, each fronting a group of the existing `actual_*` tools through one dispatcher. The implementation tickets (#671 to #678, #679, #680, #681) cite this page for the mapping, the schemas and the naming rules. The delivery plan is in `docs/plans/compact-tool-surface.md`.
 
 ## Contents
 
@@ -12,7 +12,7 @@ The compact surface is a second public tool list of 15 tools with no `actual_` p
 - [4. Dispatch contract](#4-dispatch-contract)
 - [5. Update-shape normalisation](#5-update-shape-normalisation)
 - [6. Settled design points](#6-settled-design-points)
-- [7. Full mapping of the 85 tools](#7-full-mapping-of-the-85-tools)
+- [7. Full mapping of the legacy tools](#7-full-mapping-of-the-legacy-tools)
 - [8. Flat schemas of the 15 tools](#8-flat-schemas-of-the-15-tools)
 - [Prompt visibility per surface](#prompt-visibility-per-surface-660)
 - [9. Rollout](#9-rollout)
@@ -131,9 +131,9 @@ Each was decided with a code fact.
 - **`MCP_TOOLSETS` and `MCP_TOOLS`** validate against legacy names. Under `compact` they must be `all` and empty (a startup error naming #680) until #680 remaps toolsets and the chat preset; under `all` they apply to legacy names only.
 - **Counting.** `scripts/tool-count.mjs` counts lines matching `^\s*'actual_` in `src/actualToolsManager.ts`, and `scripts/version-bump.js` regex-counts the same `^\s*'actual_` lines over that file for the `**Tool Count:**` markers. The compact registry therefore lives outside `src/actualToolsManager.ts` (`src/compact/registry.ts`), so those counts stay the legacy 85, and the compact surface reports 15. `tests/manual/tests/sanity.js` asserts `EXPECTED_TOOL_COUNT` (default 85), correct while the default is `legacy`; #680 and #681 set 15 for compact runs.
 
-## 7. Full mapping of the 85 tools
+## 7. Full mapping of the legacy tools
 
-85 legacy tools map to 15 compact tools. The table is generated from the compact registry and lives in the [migration guide](../guides/migrating-to-compact-tools.md#legacy-tool-to-compact-call), which has one row per legacy tool (the two session tools are marked legacy only). A unit test in #671 (`tests/unit/compact_mapping_parity.test.js`) keeps the mapping complete, and `tests/unit/docs_migration.test.js` (#669) keeps the table true.
+The legacy tools map to 15 compact tools. The table is generated from the compact registry and lives in the [migration guide](../guides/migrating-to-compact-tools.md#legacy-tool-to-compact-call), which has one row per legacy tool (the two session tools are marked legacy only). A unit test in #671 (`tests/unit/compact_mapping_parity.test.js`) keeps the mapping complete, and `tests/unit/docs_migration.test.js` (#669) keeps the table true.
 
 ## 8. Flat schemas of the 15 tools
 
@@ -293,12 +293,12 @@ Per compact tool, the fields per selector value. "Legacy tool" is without the `a
 
 | Value | Legacy tool (without `actual_`) | Required fields | Optional fields | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `create_page` | `dashboard_pages_create` | name | none | returns `{ id, success }`; not retried |
+| `create_page` | `dashboard_pages_create` | name | none | returns `{ result: { id, success } }`; not retried |
 | `rename_page` | `dashboard_pages_rename` | page_id, name | none | an unknown page is refused (upstream would create a ghost page) |
 | `delete_page` | `dashboard_pages_delete` | page_id | none | DESTRUCTIVE; the only remaining page is refused with a conflict |
 | `reset_page` | `dashboard_pages_reset` | page_id | none | DESTRUCTIVE; replaces the widgets with the 12 defaults, no undo |
-| `add_widget` | `dashboard_widgets_add` | page_id, widget_type | meta, x, y, width, height | returns `{ id, success }` with a generated id (a caller `widget_id` is refused); `x` and `y` come together or not at all (neither: end of page); `x + width` at most 12; `meta` rules per type, at most 20000 bytes and 10 levels; not retried |
-| `update_widget` | `dashboard_widgets_update` | widget_id, meta | none | replaces the whole `meta` (`null` clears it); the rules are those of the widget's stored type; an unknown widget is refused (upstream would create a ghost row) |
+| `add_widget` | `dashboard_widgets_add` | page_id, widget_type | meta, x, y, width, height | returns `{ result: { id, success } }` with a generated id (a caller `widget_id` is refused); `x` and `y` come together or not at all (neither: end of page); `x + width` at most 12; `meta` rules per type, at most 20000 bytes and 10 levels; not retried |
+| `update_widget` | `dashboard_widgets_update` | widget_id, meta | none | replaces the whole `meta` (`null` clears it, refused for `markdown-card` and `custom-report`); the rules are those of the widget's stored type; an unknown widget is refused (upstream would create a ghost row) |
 | `remove_widget` | `dashboard_widgets_remove` | widget_id | none | DESTRUCTIVE; an unknown widget is refused (upstream is silent) |
 | `copy_widget` | `dashboard_widgets_copy` | widget_id, page_id | none | copies onto the target page, at the end; an unknown widget or page is refused; not idempotent, not retried; the new id is not returned |
 | `update_layout` | `dashboard_layout_update` | page_id, layout | none | 1 to 100 entries of widget_id, x, y, width, height, all required; every widget must be on the page and none may repeat, otherwise nothing is written; type and meta are untouched |
@@ -330,4 +330,4 @@ Phase A (#671 to #679) ships the surface behind `MCP_TOOL_SURFACE=legacy|compact
 - `MCP_TOOLS` under `compact` (decision R2): compact names only; a legacy name stops startup with an error that names `MCP_TOOL_SURFACE=legacy`. A named compact tool selects every operation behind it. `MCP_READ_ONLY` still wins.
 - Server instructions key on `get_context` and `run_query` when those are published.
 - `actual_session_list` and `actual_session_close` have no compact home, so they are reachable only under `legacy` or `all`.
-- Counts (decision R6): prose says 15 tools over 85 operations; the `**Tool Count:**` markers and the repository description stay 85 because they count operations.
+- Counts (decision R6): prose says 15 tools over the operation total; the `**Tool Count:**` markers and the repository description count operations, not published tools.

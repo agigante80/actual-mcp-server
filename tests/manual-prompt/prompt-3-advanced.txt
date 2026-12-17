@@ -350,7 +350,8 @@ PROMPT 2 (Core CRUD):
   Phase 5b Batch/Uncategorized/Ups.:  X / 4
   Phase 6  Transactions:              X / 12
   Phase 6b Schedules:                 X / 5
-  Phase 6c Tags:                      X / 4
+  Phase 6c Tags:                      X / 7
+  Phase 6d Dashboard:                 X / 23
 
 PROMPT 3 (Advanced):
   Phase 7  Transaction Summaries:     X / 5
@@ -363,14 +364,14 @@ PROMPT 3 (Advanced):
   Phase 11 Concurrency:               Skipped / Ran (X/10)
 
 ─────────────────────────────────────────────
-  Total Tools Tested:   X / 89   (X / 85 when the four experimental operations were skipped)
+  Total Tools Tested:   X / 115  (X / 111 when the four experimental operations were skipped)
   Passed (✓):           X
   Failed (✗):           X
   Informational (ℹ):    X
   Cleanup:              Complete / Partial
 ─────────────────────────────────────────────
 
-On the compact surface Phase 10 is skipped, so the reachable maximum is 83 and the
+On the compact surface Phase 10 is skipped, so the reachable maximum is 113 and the
 Phase 10 line reads "Skipped".
 
 FAILURES (if any):

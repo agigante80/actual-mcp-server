@@ -1,6 +1,6 @@
 # Migrating to the compact tools
 
-Since #680 the server publishes 15 compact tools by default instead of the 85 `actual_*` tools. A client, prompt or saved tool selection that names an `actual_*` tool gets a refusal until it is changed (or until you set `MCP_TOOL_SURFACE=legacy`).
+Since #680 the server publishes 15 compact tools by default instead of the `actual_*` tools. A client, prompt or saved tool selection that names an `actual_*` tool gets a refusal until it is changed (or until you set `MCP_TOOL_SURFACE=legacy`).
 
 ## What changed and why
 
@@ -120,9 +120,9 @@ On `manage_accounts` and `manage_categories`, `entity` is required for `create`,
 
 ## The escape hatch: `MCP_TOOL_SURFACE=legacy`
 
-Setting `MCP_TOOL_SURFACE=legacy` brings back the 85 `actual_*` names unchanged. `all` publishes both lists and exists for test stacks only. Both values are temporary: #682 removes `legacy` and `all` together with the two session tools, and #682 must update this guide. Treat the escape hatch as time to migrate, not as a place to stay.
+Setting `MCP_TOOL_SURFACE=legacy` brings back the `actual_*` names unchanged. `all` publishes both lists and exists for test stacks only. Both values are temporary: #682 removes `legacy` and `all` together with the two session tools, and #682 must update this guide. Treat the escape hatch as time to migrate, not as a place to stay.
 
-What it costs: the 85-tool `tools/list` (the problem the compact surface fixes: Glama's tool-count scoring and the tool budget of chat clients such as Gemini and LibreChat), and the six prompts (#661 to #665 and #776) are hidden, because they name compact tools. The two session tools (`actual_session_list`, `actual_session_close`) exist only under `legacy` or `all`.
+What it costs: a `tools/list` with one tool per operation (the problem the compact surface fixes: Glama's tool-count scoring and the tool budget of chat clients such as Gemini and LibreChat), and the six prompts (#661 to #665 and #776) are hidden, because they name compact tools. The two session tools (`actual_session_list`, `actual_session_close`) exist only under `legacy` or `all`.
 
 The reverse trap: under the default surface a legacy name in `MCP_TOOLS` stops startup. The error names the tool and says to use a compact name or set `MCP_TOOL_SURFACE=legacy`. For example `MCP_TOOLS=actual_accounts_list` fails at start; `MCP_TOOLS=list_entities` works.
 
