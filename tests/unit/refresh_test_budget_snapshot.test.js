@@ -21,6 +21,8 @@
 //   S5 (negative): the second download still replays above REFRESH_MAX_REPLAY: exit 1.
 //   S6 (negative): upstream logs no replay line at all: exit 1 (never read as 0).
 //   S7 (negative): get-remote-files returns null: exit 1 naming the listing, not the env vars.
+//   S8: the script idles between its last request and upload-budget, and by default for longer than
+//      the 5 s the server keeps an idle connection (without it the upload failed with EPIPE).
 // The live behaviour is exercised by every `deploy-and-test.sh full`, which prints both
 // cold-load timings and replay counts.
 //
@@ -50,6 +52,7 @@ let uploaded = false;
 const lib = {
   async send(name) {
     appendFileSync(e.STUB_CALLS, name + '\\n');
+    if (e.STUB_TIMES) appendFileSync(e.STUB_TIMES, name + ' ' + Date.now() + '\\n');
     if (name === 'load-prefs') return { groupId: e.STUB_OPEN_GROUP || e.MCP_TEST_BUDGET_SYNC_ID };
     if (name === 'get-remote-files') {
       if (e.STUB_LIST_NULL) return null;
@@ -81,6 +84,7 @@ function stubRun(extra) {
     ACTUAL_BUDGET_PASSWORD: SECRET,
     REFRESH_API_MODULE: STUB_PATH,
     REFRESH_DATA_ROOT: stubDir,
+    REFRESH_SETTLE_MS: '1',
     STUB_CALLS: calls,
     ...extra,
   });
@@ -217,6 +221,17 @@ function run(env) {
   assert.doesNotMatch(r.stdout, /BEARER_BUDGET_SYNC_ID/, 'S7: does not blame the env vars');
 }
 
+// S8: runs with the real default, so it takes about 6 seconds.
+{
+  const times = join(stubDir, 'times');
+  const r = stubRun({ REFRESH_SETTLE_MS: '', STUB_TIMES: times });
+  assert.strictEqual(r.status, 0, `S8: expected exit 0, got ${r.status}: ${r.stdout}`);
+  const sent = readFileSync(times, 'utf8').trim().split('\n').map((l) => l.split(' '));
+  const i = sent.findIndex(([name]) => name === 'upload-budget');
+  const gap = Number(sent[i][1]) - Number(sent[i - 1][1]);
+  assert.ok(gap > 5000, `S8: upload-budget must wait longer than the server's 5 s keep-alive, waited ${gap} ms`);
+}
+
 rmSync(stubDir, { recursive: true, force: true });
 
-console.log('refresh_test_budget_snapshot: R1 to R6, S1 to S7 passed');
+console.log('refresh_test_budget_snapshot: R1 to R6, S1 to S8 passed');
