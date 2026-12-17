@@ -73,7 +73,7 @@ npm run test:integration:full
 npm run test:integration:cleanup
 ```
 
-The modules call the compact tools, so a direct `npm run test:integration:*` run against a server on the default surface (compact since #680: 15 tools; `all` publishes 100, `legacy` 85) must set `EXPECTED_TOOL_COUNT`.
+The modules call the compact tools, so a direct `npm run test:integration:*` run against a server on the default surface (compact since #680: 15 tools) must set `EXPECTED_TOOL_COUNT`. For `legacy` and `all`, take the number from the `[TOOLSETS] Publishing N of M` line the server logs at startup.
 
 ### Direct invocation
 

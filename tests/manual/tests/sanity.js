@@ -8,11 +8,11 @@
  * Writes to context:   (none)
  *
  * Environment:
- *   EXPECTED_TOOL_COUNT  Expected number of registered MCP tools (default: 85, the number
+ *   EXPECTED_TOOL_COUNT  Expected number of registered MCP tools (default: the number
  *                        of operations; the sanity count anchor owns it). The published count
- *                        differs per MCP_TOOL_SURFACE: compact (the server default since #680) 15,
- *                        legacy 85, all 100. A direct run against a compact or all server must
- *                        set it; deploy-and-test.sh does.
+ *                        differs per MCP_TOOL_SURFACE: compact (the server default since #680) 15;
+ *                        for legacy and all see the "[TOOLSETS] Publishing N of M" startup line.
+ *                        A direct run must set it; deploy-and-test.sh does.
  */
 
 import { noteTolerated } from '../assert.js';
