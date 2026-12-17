@@ -51,8 +51,9 @@ Three things moved since 26.8.1, none of which needs a new guard:
 
 - `getBudgetRange` (`budget/base.ts:27`) takes the latest month with a budgeted amount as a third
   argument. The range still ends at least 12 months ahead, and now also 3 months after that month,
-  up to 60 months ahead. Our month guard tests membership in what `getBudgetMonths()` returns, so it
-  follows by itself.
+  up to 60 months ahead. `getBudgetMonths()` leaves the end month out, so the last usable month is at
+  least 11 and at most 59 months ahead (probed 2026-12-17: `2027-11` with no future budget, `2028-08`
+  with an amount in `2028-06`). Our month guard tests membership in that list, so it follows by itself.
 - `api/transaction-update` and `api/transaction-delete` now AWAIT the batch write (`api.ts:745`,
   `:760`). Notes in the code and changelog that call the update un-awaited describe 26.10.0 and
   earlier; the read-back after a split conversion (#489) stays, as a check rather than a wait.
@@ -98,8 +99,8 @@ was found. It is NOT usable for return values or failure behaviour:
 |---|---|---|
 | `deleteRule` | `Promise<null>` | `boolean`, `false` when a schedule owns the rule |
 | `holdBudgetForNextMonth` | `Promise<null>` | `boolean`, `false` when to-budget is not positive |
-| `updateTransaction` | `Promise<null>` | array holding only transactions changed through a transfer. `[]` is what an unknown id returns AND what most successful updates return, so it proves nothing |
-| `deleteTransaction` | `Promise<null>` | array of deleted ids, `[]` when nothing matched |
+| `updateTransaction` | `Promise<null>` | array holding only transactions changed through a transfer or by an update to a split parent. `[]` is what an unknown id returns AND what most successful updates return, so it proves nothing |
+| `deleteTransaction` | `Promise<null>` | array of the deleted transaction objects, `[]` when nothing matched |
 | `addTransactions` | `Promise<id[]>` | the string `'ok'` |
 | `updatePayee` | `Promise<id>` | not an id |
 
@@ -149,7 +150,7 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 
 ### CONFIRMED
 
-| Tool | Upstream call | Shape | Evidence (line numbers as of 26.8.1; 26.12.0 locations are in the table above) | Ticket |
+| Tool | Upstream call | Shape | Evidence (line numbers as of 26.8.1; 26.12.0 locations are in the table above where listed) | Ticket |
 |---|---|---|---|---|
 | `actual_accounts_close` | `closeAccount` | B | `accounts/app.ts:613` early return on missing or already-closed; `:620` deletes a zero-transaction account; `transferAccountId` documented but not exposed by our schema | #357 LANDED |
 | `actual_accounts_reopen` | `reopenAccount` | C | `accounts/app.ts:702` bare `db.update`; phantom row is visible in `getAccounts()` | #358 LANDED |
@@ -163,7 +164,7 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 | `actual_budgets_hold_for_next_month` | `holdBudgetForNextMonth` | A | `budget/actions.ts` returns `false` when to-budget is not positive | #355 LANDED |
 | `actual_transactions_create` | `addTransactions` | D | `accounts/sync.ts:961` never validates `acctId`; `api.ts:552` returns `'ok'` unconditionally | #359 LANDED |
 | `actual_accounts_create` | `api/account-create` | D | `loot-core/src/server/api.ts` destructures ONLY `account.name`, `account.offbudget`, `account.closed` and `initialBalance`, then calls `account-create`, which mints its own id via `insertWithUUID`. Our schema published an optional `id` that upstream discards, so a caller supplying one got `{success:true}` plus an account under a DIFFERENT id, and a not-found from the very next `actual_accounts_get_balance`. Fixed by REMOVING the field: there is no id to honour, so typing it would only have made an unusable field look deliberate | #380 LANDED |
-| `actual_budgets_set_amount` (month) | `setBudgetAmount` | D | `api.ts:466` omits the `validateMonth` its three siblings call, and the tool's schema did not check the format either. The guard now refuses any month outside the budget's own bounds, which upstream `getBudgetRange` computes as earliest-transaction-month minus 3 to current-month plus 12, or, since 26.12.0, 3 months past the latest budgeted month when that is later (at most 60 months ahead). A budget with no transactions yet therefore cannot be back-filled further than 3 months, which is upstream's rule, not ours | #361 LANDED |
+| `actual_budgets_set_amount` (month) | `setBudgetAmount` | D | `api.ts:466` omits the `validateMonth` its three siblings call, and the tool's schema did not check the format either. The guard now refuses any month outside the budget's own bounds, which upstream `getBudgetRange` computes as earliest-transaction-month minus 3 to current-month plus 12, or, since 26.12.0, 3 months past the latest budgeted month when that is later (at most 60 months ahead). The end month itself is excluded from the month list our guard reads, so the last usable month is 11 months ahead, or 2 months past the latest budgeted month, up to 59 months ahead. A budget with no transactions yet therefore cannot be back-filled further than 3 months, which is upstream's rule, not ours | #361 LANDED |
 
 ### SAFE
 
