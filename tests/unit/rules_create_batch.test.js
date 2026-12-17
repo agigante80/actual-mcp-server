@@ -286,6 +286,17 @@ console.log('\n[#711] the shared operator map is applied per item');
     'NEGATIVE: item 1 (an unknown field) fails with the exact message', err);
 }
 
+console.log('\n[#867] a date range is checked per item');
+{
+  const range = (value) => ({ conditions: [{ field: 'date', op: 'isbetween', value }], actions: [NOTE('x')] });
+  const res = await run([range({ num1: '2026-12-01', num2: '2026-12-31' }), range({ num1: '2026-02-30', num2: '2026-12-01' })]);
+  check(res.succeeded.map((s) => s.index).join() === '0' && created.length === 1, 'the real range is created (index 0)', JSON.stringify(res));
+  check(JSON.stringify(created[0]?.conditions?.[0]?.value) === JSON.stringify({ num1: '2026-12-01', num2: '2026-12-31' }), '  and reaches the raw create unchanged');
+  const err = res.failed.find((f) => f.index === 1)?.error ?? '';
+  check(err === 'Operator "isbetween" on field "date" requires {num1, num2} as two YYYY-MM-DD dates (real calendar days), for example {"num1": "2026-12-01", "num2": "2026-12-31"}.',
+    'NEGATIVE: item 1 (a day that does not exist) fails with the exact message', err);
+}
+
 if (failures > 0) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
 console.log('\nAll rules_create_batch checks passed');
 process.exit(0);

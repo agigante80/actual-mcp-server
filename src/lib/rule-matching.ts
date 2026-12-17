@@ -31,6 +31,11 @@ export function canonicalize(obj: Record<string, unknown>): string {
   if (sorted.op === 'isbetween' && range && typeof range === 'object' &&
       typeof range.num1 === 'number' && typeof range.num2 === 'number') {
     sorted.value = { num1: Math.min(range.num1, range.num2), num2: Math.max(range.num1, range.num2) };
+  } else if (sorted.op === 'isbetween' && range && typeof range === 'object' &&
+      typeof range.num1 === 'string' && typeof range.num2 === 'string') {
+    // #867: the same for a date range. YYYY-MM-DD sorts as text in calendar order.
+    const [num1, num2] = [range.num1, range.num2].sort();
+    sorted.value = { num1, num2 };
   }
   // #711: onBudget and offBudget take no value (upstream ignores it), so "" and any other
   // value are the same condition. Without this an upsert that sends a different placeholder

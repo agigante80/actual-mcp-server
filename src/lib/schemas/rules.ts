@@ -27,7 +27,7 @@ export const CONDITION_OPERATORS_HELP =
   'Conditions: imported_payee, payee_name (text): is, isNot, contains, matches, doesNotContain, oneOf, notOneOf (array of text). ' +
   'notes: is, isNot, contains, matches, doesNotContain. notes and payee_name also hasTags (all), hasAnyTag (any): value "#a #b", whole tags, any case. ' +
   'payee, account, category, category_group (ids): is, isNot, oneOf, notOneOf (array of ids); account also onBudget, offBudget (value ""). ' +
-  'amount: is, isapprox, isbetween ({num1, num2} cents), gt, gte, lt, lte. date: is, isapprox, gt, gte, lt, lte. ' +
+  'amount: is, isapprox, isbetween ({num1, num2} cents), gt, gte, lt, lte. date: is, isapprox, isbetween ({num1, num2} dates), gt, gte, lt, lte. ' +
   'cleared, reconciled: is true or false.';
 
 /**
@@ -52,7 +52,7 @@ export const CONDITION_FIELD_OPERATORS: Readonly<Record<string, { readonly type:
   category_group: { type: 'id', operators: ['is', 'isNot', 'oneOf', 'notOneOf'] },
   notes: { type: 'string', operators: ['is', 'isNot', 'contains', 'matches', 'doesNotContain', 'hasTags', 'hasAnyTag'] },
   amount: { type: 'number', operators: ['is', 'isapprox', 'isbetween', 'gt', 'gte', 'lt', 'lte'] },
-  date: { type: 'date', operators: ['is', 'isapprox', 'gt', 'gte', 'lt', 'lte'] },
+  date: { type: 'date', operators: ['is', 'isapprox', 'isbetween', 'gt', 'gte', 'lt', 'lte'] },
   cleared: { type: 'boolean', operators: ['is'] },
   reconciled: { type: 'boolean', operators: ['is'] },
 };
@@ -152,6 +152,17 @@ export function assertConditionValue(condition: { field: string; op: string; val
   const { field, op, value } = condition;
   // #711: isbetween takes a range object, and only isbetween does.
   if (op === 'isbetween') {
+    // #867: a date range takes two full days. Upstream refuses a month, a year or a day that does not
+    // exist, but says only "Failed creating a new rule". The bounds may come in either order.
+    if (field === 'date') {
+      if (!isPlainObject(value) || !isCalendarDay(value.num1) || !isCalendarDay(value.num2)) {
+        throw new Error(
+          'Operator "isbetween" on field "date" requires {num1, num2} as two YYYY-MM-DD dates (real calendar days), ' +
+          'for example {"num1": "2026-12-01", "num2": "2026-12-31"}.'
+        );
+      }
+      return;
+    }
     if (!isPlainObject(value) || !Number.isInteger(value.num1) || !Number.isInteger(value.num2)) {
       throw new Error(
         `Operator "isbetween" requires {num1, num2} in integer cents, for example {"num1": 1000, "num2": 5000} (field: ${field}).`
@@ -223,6 +234,11 @@ export function assertConditionOptions(condition: { field: string; op?: string; 
   }
 }
 
+// #867: one bound of an isbetween range: cents on amount, a day on date. assertConditionValue checks
+// which one the field takes. The unit is stated once, on `value`: a describe per bound is published
+// twice in every rule tool.
+const RangeBound = z.union([z.number(), z.string()]);
+
 // Define the schema for rule conditions and actions
 export const ConditionSchema = z.object({
   field: z.string().describe('Field to match'),
@@ -233,14 +249,12 @@ export const ConditionSchema = z.object({
   // assertConditionValue, not with .int() here: .int() publishes a minimum and maximum per bound
   // in every rule tool's schema, which the tools/list size budget does not have room for.
   value: z
-    .union([
-      z.string(),
-      z.number(),
-      z.boolean(),
-      z.array(z.string()),
-      z.object({ num1: z.number().describe('Cents'), num2: z.number().describe('Cents') }),
-    ])
-    .describe('Value; an array for oneOf, notOneOf; {num1, num2} for isbetween'),
+    .union(
+      [z.string(), z.number(), z.boolean(), z.array(z.string()), z.object({ num1: RangeBound, num2: RangeBound })],
+      // #867: without this a range with a missing bound reads only "Invalid input".
+      { error: 'value must be text, a number, true or false, an array of text, or a range with both num1 and num2' },
+    )
+    .describe('Value; an array for oneOf, notOneOf; {num1, num2} for isbetween: cents, or YYYY-MM-DD on date'),
   type: z.string().optional().describe('Type hint, e.g. string, number, id'),
   // #761: the direction of an amount condition. Strict (an unknown key inside is refused) and the
   // object is strict too, so a stray key is refused by name instead of being dropped.

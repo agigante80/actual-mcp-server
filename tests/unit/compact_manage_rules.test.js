@@ -271,6 +271,32 @@ await check('#711 NEGATIVE: an unknown condition field is refused by the real le
   try { await t.call({ action: 'create', conditions: [{ field: 'description', op: 'contains', value: 'x' }], actions: [ACT] }); } catch (x) { e = x; }
   assert.ok(e && e.message === 'Unknown condition field "description". Valid fields: imported_payee, payee, payee_name, account, category, category_group, notes, amount, date, cleared, reconciled.', String(e && e.message));
 });
+await check('#867: the description says date takes isbetween with two dates', () =>
+  assert.ok(spec.description.includes('date takes is, isapprox, isbetween ({num1, num2} dates), gt, gte, lt, lte.'), spec.description));
+await check('#867: a date range reaches the legacy call as sent, on create and update', async () => {
+  const RANGE = { field: 'date', op: 'isbetween', value: { num1: '2026-12-01', num2: '2026-12-31' } };
+  await expectCall({ action: 'create', conditions: [RANGE], actions: [ACT] }, 'actual_rules_create', { conditions: [RANGE], actions: [ACT] });
+  await expectCall({ action: 'update', id: U1, conditions: [RANGE] }, 'actual_rules_update', { id: U1, fields: { conditions: [RANGE] } });
+});
+await check('#867 NEGATIVE: a range without num2 is refused naming num2, on create, upsert, update and create_batch', async () => {
+  const half = { field: 'date', op: 'isbetween', value: { num1: '2026-12-01' } };
+  const re = /a range with both num1 and num2/;
+  await refused({ action: 'create', conditions: [half], actions: [ACT] }, re);
+  await refused({ action: 'upsert', conditions: [half], actions: [ACT] }, re);
+  await refused({ action: 'update', id: U1, conditions: [half] }, re);
+  await refused({ action: 'create_batch', rules: [{ conditions: [half], actions: [ACT] }] }, re);
+});
+await check('#867 NEGATIVE: a range of two months is refused by the real legacy handler through the compact tool', async () => {
+  const t = buildCompactTool(spec, { callOperation: async (_n, a) => legacyCreate.call(a) }, phrases);
+  const original = (await import('../../dist/src/lib/actual-adapter.js')).default;
+  const savedCreate = original.createRule;
+  let written = 0;
+  original.createRule = async () => { written += 1; return 'rule-867'; };
+  let e;
+  try { await t.call({ action: 'create', conditions: [{ field: 'date', op: 'isbetween', value: { num1: '2026-11', num2: '2026-12' } }], actions: [ACT] }); } catch (x) { e = x; } finally { original.createRule = savedCreate; }
+  assert.equal(written, 0, 'the adapter must not be called');
+  assert.ok(e && e.message === 'Operator "isbetween" on field "date" requires {num1, num2} as two YYYY-MM-DD dates (real calendar days), for example {"num1": "2026-12-01", "num2": "2026-12-31"}.', String(e && e.message));
+});
 // ---- #761: condition options and unknown nested keys ----
 
 const OUTFLOW = { field: 'amount', op: 'is', value: 5002, options: { outflow: true } };

@@ -143,7 +143,8 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 //   search_transactions lines). The per-tool ceiling is unchanged; the total ceiling is the measured total plus 8.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
-const TOTAL_CEILING = 128529;
+// #867: +128 bytes, a range bound is a number or a date on the four legacy rule tools, and the value text says which.
+const TOTAL_CEILING = 128657;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -177,7 +178,8 @@ const PER_TOOL_CEILING = 4090;
 // 321 added); the ceiling is that plus 8.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
-const EXPERIMENTAL_TOTAL_CEILING = 137242;
+// #867: +128 bytes, see TOTAL_CEILING.
+const EXPERIMENTAL_TOTAL_CEILING = 137370;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -208,7 +210,8 @@ const EXPERIMENTAL_TOTAL_CEILING = 137242;
 // published (46,462 before, 81 added, all in search_transactions); the ceiling is that plus 8.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +86 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
-const COMPACT_TOTAL_CEILING = 46654;
+// #867: +32 bytes, manage_rules says date takes isbetween with two dates.
+const COMPACT_TOTAL_CEILING = 46686;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 
