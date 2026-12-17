@@ -293,4 +293,4 @@ MIT, see [LICENSE](LICENSE). Built on [Actual Budget](https://actualbudget.org/)
 
 ---
 
-**Version:** 0.44.0 | **Tool Count:** 89 (verified LibreChat-compatible)
+**Version:** 0.45.0 | **Tool Count:** 89 (verified LibreChat-compatible)
