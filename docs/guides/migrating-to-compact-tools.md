@@ -98,6 +98,11 @@ On `manage_accounts` and `manage_categories`, `entity` is required for `create`,
 | `actual_dashboard_pages_rename` | `manage_dashboards` (`action: "rename_page"`) | none |
 | `actual_dashboard_pages_delete` | `manage_dashboards` (`action: "delete_page"`) | none |
 | `actual_dashboard_pages_reset` | `manage_dashboards` (`action: "reset_page"`) | none |
+| `actual_dashboard_widgets_add` | `manage_dashboards` (`action: "add_widget"`) | none |
+| `actual_dashboard_widgets_update` | `manage_dashboards` (`action: "update_widget"`) | none |
+| `actual_dashboard_widgets_remove` | `manage_dashboards` (`action: "remove_widget"`) | none |
+| `actual_dashboard_widgets_copy` | `manage_dashboards` (`action: "copy_widget"`) | none |
+| `actual_dashboard_layout_update` | `manage_dashboards` (`action: "update_layout"`) | none |
 | `actual_tags_create` | `manage_categories` (`action: "create"`), when `entity: "tag"` | `entity` is not forwarded |
 | `actual_tags_update` | `manage_categories` (`action: "update"`), when `entity: "tag"` | `entity` is not forwarded |
 | `actual_tags_delete` | `manage_categories` (`action: "delete"`), when `entity: "tag"` | `entity` is not forwarded |

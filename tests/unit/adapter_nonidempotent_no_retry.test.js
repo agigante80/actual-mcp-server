@@ -70,6 +70,10 @@ const NON_IDEMPOTENT = [
   'rawCreateDashboardPage',
   'rawDeleteDashboardPage',
   'rawResetDashboard',
+  // #708: addDashboardWidget appends a widget per call and copyDashboardWidget a copy, so a retry after a
+  // lost response would duplicate it.
+  'rawAddDashboardWidget',
+  'rawCopyDashboardWidget',
 ];
 for (const fn of NON_IDEMPOTENT) {
   const m = src.match(new RegExp(`${fn}\\([^;]*?retries:\\s*(\\d)`));

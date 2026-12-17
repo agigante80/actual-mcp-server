@@ -18,7 +18,7 @@ import { summarizeTransactions } from './tools/summarize_transactions.js';
 /**
  * Every compact tool this server can publish (#671). Each compact tool lands in its own
  * ticket (#672 onward) by appending one spec here. A compact tool is NOT in IMPLEMENTED_TOOLS
- * or src/tools/index.ts: the legacy registry stays 85 tools.
+ * or src/tools/index.ts: the legacy registry is unchanged.
  */
 export const COMPACT_TOOLS: readonly CompactToolSpec[] = [getContext, listEntities, searchTransactions, summarizeTransactions, listBudgetMonths, runQuery, manageTransactions, manageAccounts, manageCategories, managePayees, manageRules, manageSchedules, manageBudgetMonths, manageBudgetFiles, manageDashboards];
 

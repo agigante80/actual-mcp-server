@@ -147,7 +147,8 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 // #706: +1,473 bytes, the two dashboard list tools (default list 128,834 to 130,307). list_entities is
 // kept under the per-tool ceiling by shorter wording; see COMPACT_TOTAL_CEILING.
 // #707: +3,664 bytes, the four dashboard page write tools (default list 130,307 to 133,971).
-const TOTAL_CEILING = 133979;
+// #708: +7,279 bytes (five widget and layout tools), see TOTAL_CEILING: the default legacy list is 141,250 bytes, the ceiling that plus 8.
+const TOTAL_CEILING = 141983;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -184,7 +185,8 @@ const PER_TOOL_CEILING = 4090;
 // #867: +304 bytes, see TOTAL_CEILING.
 // #706: +1,473 bytes, see TOTAL_CEILING (feature-on list 139,020).
 // #707: +3,664 bytes, see TOTAL_CEILING (feature-on list 142,684).
-const EXPERIMENTAL_TOTAL_CEILING = 142692;
+// #708: +7,279 bytes, see TOTAL_CEILING (feature-on list 149,963).
+const EXPERIMENTAL_TOTAL_CEILING = 150696;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
@@ -222,7 +224,8 @@ const EXPERIMENTAL_TOTAL_CEILING = 142692;
 // #707: manage_dashboards (page actions) is back as the 15th compact tool, which #705 had folded to 14:
 // the compact total is 47,010 bytes with the feature on. Its page text is about a third of the per-tool
 // ceiling so #708 can add the widget actions.
-const COMPACT_TOTAL_CEILING = 47018;
+// #708 (the widget and layout actions of manage_dashboards) raised the fifteen-tool total from 47,010 to 48,749 bytes (1,739 more); the ceiling is that plus 8. The per-tool ceiling is unchanged and the entry stays under it.
+const COMPACT_TOTAL_CEILING = 48757;
 
 const sizeOf = (value) => Buffer.byteLength(JSON.stringify(value));
 

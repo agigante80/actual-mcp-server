@@ -1,7 +1,11 @@
 import type { components } from '../../generated/actual-client/types.js';
 import { subtransactionsSum } from './schemas/common.js';
+import { DEFAULT_WIDTH, defaultHeight, metaProblem } from './schemas/dashboards.js';
+
+type LayoutEntry = { widget_id: string; x: number; y: number; width: number; height: number };
 
 import { AsyncLocalStorage } from 'async_hooks';
+import { randomUUID } from 'node:crypto';
 import api from '@actual-app/api';
 
 // @actual-app/api is a CJS package (no "type" field). In NodeNext/ESM context TypeScript
@@ -64,6 +68,11 @@ const {
   renameDashboardPage: rawRenameDashboardPageUnguarded,
   deleteDashboardPage: rawDeleteDashboardPageUnguarded,
   resetDashboard: rawResetDashboardUnguarded,
+  addDashboardWidget: rawAddDashboardWidgetUnguarded,
+  updateDashboardWidget: rawUpdateDashboardWidgetUnguarded,
+  removeDashboardWidget: rawRemoveDashboardWidgetUnguarded,
+  copyDashboardWidget: rawCopyDashboardWidgetUnguarded,
+  updateDashboard: rawUpdateDashboardUnguarded,
   createTag: rawCreateTagUnguarded,
   updateTag: rawUpdateTagUnguarded,
   deleteTag: rawDeleteTagUnguarded,
@@ -139,6 +148,11 @@ const rawCreateDashboardPage = guarded(rawCreateDashboardPageUnguarded);
 const rawRenameDashboardPage = guarded(rawRenameDashboardPageUnguarded);
 const rawDeleteDashboardPage = guarded(rawDeleteDashboardPageUnguarded);
 const rawResetDashboard = guarded(rawResetDashboardUnguarded);
+const rawAddDashboardWidget = guarded(rawAddDashboardWidgetUnguarded);
+const rawUpdateDashboardWidget = guarded(rawUpdateDashboardWidgetUnguarded);
+const rawRemoveDashboardWidget = guarded(rawRemoveDashboardWidgetUnguarded);
+const rawCopyDashboardWidget = guarded(rawCopyDashboardWidgetUnguarded);
+const rawUpdateDashboard = guarded(rawUpdateDashboardUnguarded);
 const rawUpdateNote = guarded(rawUpdateNoteUnguarded);
 const rawImportBudget = guarded(rawImportBudgetUnguarded);
 const rawCreateAccountGroup = guarded(rawCreateAccountGroupUnguarded);
@@ -6282,6 +6296,126 @@ export async function resetDashboardPage(pageId: string): Promise<void> {
   }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
 }
 
+/**
+ * #708: the shared guard of the widget writers. Upstream accepts an unknown widget id without an
+ * error: an update or a layout update then creates a ghost row, a remove does nothing. Reads the
+ * widgets of every page with the raw call inside the caller's write cycle (never through
+ * getDashboardWidgets: that opens a session of its own and a nested one stalls for 30 seconds).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function requireDashboardWidget(widgetId: string): Promise<any> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const widgets = await withConcurrency(() => retry(() => rawGetDashboardWidgets() as Promise<any[]>, { retries: 2, backoffMs: 200 }));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const found = widgets.find((w: any) => w.id === widgetId);
+  if (!found) throw new NotFoundRefusal('Dashboard widget', widgetId, 'actual_dashboard_widgets_list');
+  return found;
+}
+
+/**
+ * #708: a custom-report widget names a saved report by id, and upstream stores any id. No tool lists
+ * saved reports, so the refusal says where an id can be copied from. A raw query inside the caller's
+ * write cycle; the id is a UUID by now and is passed as a filter value.
+ */
+async function requireCustomReport(reportId: string): Promise<void> {
+  const { q } = (await import('@actual-app/api')) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const res = (await withConcurrency(() => retry(() => rawRunQuery(q('custom_reports').filter({ id: reportId }).select(['id'])) as Promise<{ data?: unknown[] }>, { retries: 2, backoffMs: 200 }))) as { data?: unknown[] };
+  if (!Array.isArray(res?.data) || res.data.length === 0) {
+    throw new NotFoundRefusal('Custom report', reportId, '', undefined, `Custom report "${reportId}" not found. Copy the id from an existing custom-report widget, or save the report in the app first.`);
+  }
+}
+
+/**
+ * #708: add a widget and return the id this call generated (upstream returns nothing and silently
+ * overwrites a widget whose id already exists, so a caller never supplies one). x and y are sent only
+ * as a pair: with both keys absent upstream places the widget at the end of the page, and a key set to
+ * undefined fails. Not idempotent, so the raw call runs once.
+ */
+export async function addDashboardWidget(input: { page_id: string; widget_type: string; meta?: Record<string, unknown> | null; x?: number; y?: number; width?: number; height?: number }): Promise<string> {
+  observability.incrementToolCall('actual.dashboard_widgets.add').catch(() => {});
+  const id = randomUUID();
+  return queueWriteOperation(async () => {
+    await requireDashboardPage(input.page_id);
+    const meta = input.meta ?? undefined;
+    if (input.widget_type === 'custom-report') await requireCustomReport((meta as { id: string }).id);
+    const widget: Record<string, unknown> = {
+      id,
+      dashboard_page_id: input.page_id,
+      type: input.widget_type,
+      width: input.width ?? DEFAULT_WIDTH,
+      height: input.height ?? defaultHeight(input.widget_type),
+    };
+    if (input.x !== undefined && input.y !== undefined) {
+      widget.x = input.x;
+      widget.y = input.y;
+    }
+    if (meta !== undefined) widget.meta = meta;
+    await withConcurrency(() => retry(() => rawAddDashboardWidget(widget) as Promise<void>, { retries: 0, backoffMs: 200 }));
+    return id;
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/**
+ * #708: replace a widget's meta whole (null clears it). Upstream keeps every column it is not given,
+ * creates a ghost row for an unknown id and would let `type` and the page change, so the widget must
+ * exist and ONLY id and meta are sent. The meta rules are those of the widget's STORED type, from the
+ * same function add_widget's schema uses, so the two refuse the same input in the same words.
+ */
+export async function updateDashboardWidget(widgetId: string, meta: Record<string, unknown> | null): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_widgets.update').catch(() => {});
+  return queueWriteOperation(async () => {
+    const widget = await requireDashboardWidget(widgetId);
+    const problem = metaProblem(widget.type, meta);
+    if (problem) throw new ConflictRefusal(problem);
+    if (widget.type === 'custom-report' && meta) await requireCustomReport(meta.id as string);
+    await withConcurrency(() => retry(() => rawUpdateDashboardWidget({ id: widgetId, meta }) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/** #708: upstream does nothing for an unknown id, so the widget must be listed. */
+export async function removeDashboardWidget(widgetId: string): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_widgets.remove').catch(() => {});
+  return queueWriteOperation(async () => {
+    await requireDashboardWidget(widgetId);
+    await withConcurrency(() => retry(() => rawRemoveDashboardWidget(widgetId) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/**
+ * #708: copy a widget onto a page (its own allowed). Upstream throws for an unknown widget but does not
+ * look at the target page, so an unknown page leaves an orphan widget. It returns nothing and a retry
+ * could make a second copy, so the raw call runs once.
+ */
+export async function copyDashboardWidget(widgetId: string, targetPageId: string): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_widgets.copy').catch(() => {});
+  return queueWriteOperation(async () => {
+    await requireDashboardWidget(widgetId);
+    await requireDashboardPage(targetPageId);
+    await withConcurrency(() => retry(() => rawCopyDashboardWidget(widgetId, targetPageId) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/**
+ * #708: move and resize widgets of one page. Every id must be a widget OF THAT PAGE (upstream would
+ * create a ghost row for an unknown id and move a widget of another page), checked before anything is
+ * written. Only id, x, y, width and height are sent, so type and meta cannot change.
+ */
+export async function updateDashboardLayout(pageId: string, layout: Array<LayoutEntry>): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_layout.update').catch(() => {});
+  return queueWriteOperation(async () => {
+    await requireDashboardPage(pageId);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const onPage = await withConcurrency(() => retry(() => rawGetDashboardWidgets(pageId) as Promise<any[]>, { retries: 2, backoffMs: 200 }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ids = new Set(onPage.map((w: any) => w.id));
+    for (const entry of layout) {
+      if (!ids.has(entry.widget_id)) throw new NotFoundRefusal('Dashboard widget', entry.widget_id, 'actual_dashboard_widgets_list', `It is not on page ${pageId}. Nothing was written.`);
+    }
+    const rows = layout.map(({ widget_id, x, y, width, height }) => ({ id: widget_id, x, y, width, height }));
+    await withConcurrency(() => retry(() => rawUpdateDashboard(rows) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
 export async function createTag(tag: { tag: string; color?: string; description?: string }): Promise<string> {
   observability.incrementToolCall('actual.tags.create').catch(() => {});
   return queueWriteOperation(async () => {
@@ -6951,6 +7085,11 @@ export default {
   renameDashboardPage,
   deleteDashboardPage,
   resetDashboardPage,
+  addDashboardWidget,
+  updateDashboardWidget,
+  removeDashboardWidget,
+  copyDashboardWidget,
+  updateDashboardLayout,
   createTag,
   updateTag,
   deleteTag,

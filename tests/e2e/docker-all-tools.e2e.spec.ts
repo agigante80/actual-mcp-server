@@ -4767,6 +4767,71 @@ test.describe('Docker E2E - compact get_context and list_entities (#672)', () =>
     expect(after.map((p) => p.id)).toEqual(before.map((p) => p.id));
   });
 
+  // #708: dashboard widget and layout writes, always on a page this test creates and deletes (deleting the page removes its widgets).
+  test('manage_dashboards - add_widget, update_widget, update_layout, copy_widget and remove_widget on a page of its own (#708)', async ({ mcp }) => {
+    const before = (await mcp.call('list_entities', { type: 'dashboard_page' })) as any[];
+    const pageId = (await mcp.call('manage_dashboards', { action: 'create_page', name: 'E2E widget page' }))?.id as string | undefined;
+    let secondId: string | undefined;
+    try {
+      expect(typeof pageId).toBe('string');
+      secondId = (await mcp.call('manage_dashboards', { action: 'create_page', name: 'E2E widget page two' }))?.id as string | undefined;
+      expect(typeof secondId).toBe('string');
+      const added = await mcp.call('manage_dashboards', { action: 'add_widget', page_id: pageId, widget_type: 'markdown-card', meta: { content: 'one' } });
+      expect(added.success).toBe(true);
+      const widgetId = added.id as string;
+      const placed = await mcp.call('manage_dashboards', { action: 'add_widget', page_id: pageId, widget_type: 'markdown-card', meta: { content: 'two' }, x: 4, y: 0, width: 4, height: 2 });
+      const placedId = placed.id as string;
+      let widgets = (await mcp.call('list_entities', { type: 'dashboard_widget', page_id: pageId })) as any[];
+      expect(widgets.map((w) => w.id).sort()).toEqual([widgetId, placedId].sort());
+      const first = widgets.find((w) => w.id === widgetId);
+      expect(first.width).toBe(4);
+      expect(first.height).toBe(2);
+      const second_ = widgets.find((w) => w.id === placedId);
+      expect([second_.x, second_.y, second_.width, second_.height]).toEqual([4, 0, 4, 2]);
+
+      await mcp.call('manage_dashboards', { action: 'update_widget', widget_id: widgetId, meta: { content: 'changed', text_align: 'center' } });
+      await mcp.call('manage_dashboards', { action: 'update_layout', page_id: pageId, layout: [{ widget_id: widgetId, x: 0, y: 3, width: 6, height: 3 }] });
+      widgets = (await mcp.call('list_entities', { type: 'dashboard_widget', page_id: pageId })) as any[];
+      const moved = widgets.find((w) => w.id === widgetId);
+      expect([moved.x, moved.y, moved.width, moved.height]).toEqual([0, 3, 6, 3]);
+      expect(moved.meta).toEqual({ content: 'changed', text_align: 'center' });
+      expect(moved.type).toBe('markdown-card');
+
+      await mcp.call('manage_dashboards', { action: 'copy_widget', widget_id: widgetId, page_id: secondId });
+      const copies = (await mcp.call('list_entities', { type: 'dashboard_widget', page_id: secondId })) as any[];
+      expect(copies).toHaveLength(1);
+      expect(copies[0].id).not.toBe(widgetId);
+      expect(copies[0].meta).toEqual({ content: 'changed', text_align: 'center' });
+
+      await mcp.call('manage_dashboards', { action: 'remove_widget', widget_id: placedId });
+      widgets = (await mcp.call('list_entities', { type: 'dashboard_widget', page_id: pageId })) as any[];
+      expect(widgets.map((w) => w.id)).toEqual([widgetId]);
+
+      // Negatives, each leaving the page as it is.
+      const unknown = '00000000-0000-4000-8000-0000000000ff';
+      await expect(mcp.call('manage_dashboards', { action: 'add_widget', page_id: unknown, widget_type: 'markdown-card', meta: { content: 'x' } })).rejects.toThrow(/not found/);
+      await expect(mcp.call('manage_dashboards', { action: 'add_widget', page_id: pageId, widget_type: 'markdown-card', meta: { content: 'x' }, widget_id: widgetId })).rejects.toThrow();
+      await expect(mcp.call('manage_dashboards', { action: 'add_widget', page_id: pageId, widget_type: 'markdown-card', meta: {} })).rejects.toThrow(/content/);
+      await expect(mcp.call('manage_dashboards', { action: 'add_widget', page_id: pageId, widget_type: 'net-worth-card', x: 10, y: 0 })).rejects.toThrow(/x \+ width must be at most 12/);
+      await expect(mcp.call('manage_dashboards', { action: 'add_widget', page_id: pageId, widget_type: 'net-worth-card', x: 2 })).rejects.toThrow(/x and y/);
+      await expect(mcp.call('manage_dashboards', { action: 'update_widget', widget_id: unknown, meta: {} })).rejects.toThrow(/not found/);
+      await expect(mcp.call('manage_dashboards', { action: 'remove_widget', widget_id: unknown })).rejects.toThrow(/not found/);
+      await expect(mcp.call('manage_dashboards', { action: 'copy_widget', widget_id: widgetId, page_id: unknown })).rejects.toThrow(/not found/);
+      await expect(mcp.call('manage_dashboards', { action: 'copy_widget', widget_id: unknown, page_id: pageId })).rejects.toThrow(/not found/);
+      await expect(mcp.call('manage_dashboards', { action: 'update_layout', page_id: pageId, layout: [{ widget_id: copies[0].id, x: 0, y: 0, width: 4, height: 2 }] })).rejects.toThrow(/not found/);
+      await expect(mcp.call('manage_dashboards', { action: 'update_layout', page_id: pageId, layout: [{ widget_id: widgetId, x: 0, y: 0, width: 4, height: 2 }, { widget_id: widgetId, x: 4, y: 0, width: 4, height: 2 }] })).rejects.toThrow(/listed twice/);
+      widgets = (await mcp.call('list_entities', { type: 'dashboard_widget', page_id: pageId })) as any[];
+      expect(widgets.map((w) => w.id)).toEqual([widgetId]);
+      expect([widgets[0].x, widgets[0].y, widgets[0].width, widgets[0].height]).toEqual([0, 3, 6, 3]);
+      expect(((await mcp.call('list_entities', { type: 'dashboard_widget', page_id: secondId })) as any[])).toHaveLength(1);
+    } finally {
+      if (secondId) await mcp.call('manage_dashboards', { action: 'delete_page', page_id: secondId });
+      if (pageId) await mcp.call('manage_dashboards', { action: 'delete_page', page_id: pageId });
+    }
+    const after = (await mcp.call('list_entities', { type: 'dashboard_page' })) as any[];
+    expect(after.map((p) => p.id)).toEqual(before.map((p) => p.id));
+  });
+
   test('list_entities - refuses query with name together, and an unknown type', async ({ mcp }) => {
     await expect(mcp.call('list_entities', { type: 'account', query: 'x', name: 'y' })).rejects.toThrow(/mutually exclusive/);
     await expect(mcp.call('list_entities', { type: 'transaction' })).rejects.toThrow();
@@ -7268,6 +7333,46 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     await expect(mcp.call('actual_dashboard_pages_delete', { page_id: unknown })).rejects.toThrow(/not found/);
     await expect(mcp.call('actual_dashboard_pages_reset', { page_id: unknown })).rejects.toThrow(/not found/);
     await expect(mcp.call('actual_dashboard_pages_create', { name: '' })).rejects.toThrow();
+    const after = (await mcp.call('actual_dashboard_pages_list')) as any[];
+    expect(after.map((p) => p.id)).toEqual(before.map((p) => p.id));
+  });
+
+  test('actual_dashboard_widgets_add, update, copy, remove and layout_update - a widget lifecycle, and unknown ids are refused (#708)', async ({ mcp }) => {
+    const before = (await mcp.call('actual_dashboard_pages_list')) as any[];
+    const pageId = (await mcp.call('actual_dashboard_pages_create', { name: 'E2E legacy widget page' }))?.id as string | undefined;
+    let secondId: string | undefined;
+    try {
+      expect(typeof pageId).toBe('string');
+      secondId = (await mcp.call('actual_dashboard_pages_create', { name: 'E2E legacy widget page two' }))?.id as string | undefined;
+      expect(typeof secondId).toBe('string');
+      const added = await mcp.call('actual_dashboard_widgets_add', { page_id: pageId, widget_type: 'markdown-card', meta: { content: 'legacy' } });
+      expect(added.success).toBe(true);
+      const widgetId = added.id as string;
+      await mcp.call('actual_dashboard_widgets_update', { widget_id: widgetId, meta: { content: 'legacy changed' } });
+      await mcp.call('actual_dashboard_layout_update', { page_id: pageId, layout: [{ widget_id: widgetId, x: 2, y: 1, width: 5, height: 2 }] });
+      let widgets = (await mcp.call('actual_dashboard_widgets_list', { page_id: pageId })) as any[];
+      expect(widgets).toHaveLength(1);
+      expect([widgets[0].x, widgets[0].y, widgets[0].width, widgets[0].height]).toEqual([2, 1, 5, 2]);
+      expect(widgets[0].meta).toEqual({ content: 'legacy changed' });
+      await mcp.call('actual_dashboard_widgets_copy', { widget_id: widgetId, page_id: secondId });
+      expect(((await mcp.call('actual_dashboard_widgets_list', { page_id: secondId })) as any[])).toHaveLength(1);
+      await mcp.call('actual_dashboard_widgets_remove', { widget_id: widgetId });
+      widgets = (await mcp.call('actual_dashboard_widgets_list', { page_id: pageId })) as any[];
+      expect(widgets).toHaveLength(0);
+
+      const unknown = '00000000-0000-4000-8000-0000000000ff';
+      await expect(mcp.call('actual_dashboard_widgets_add', { page_id: unknown, widget_type: 'markdown-card', meta: { content: 'x' } })).rejects.toThrow(/not found/);
+      await expect(mcp.call('actual_dashboard_widgets_add', { page_id: pageId, widget_type: 'markdown-card', meta: { content: 'x' }, widget_id: widgetId })).rejects.toThrow();
+      await expect(mcp.call('actual_dashboard_widgets_update', { widget_id: unknown, meta: {} })).rejects.toThrow(/not found/);
+      await expect(mcp.call('actual_dashboard_widgets_remove', { widget_id: unknown })).rejects.toThrow(/not found/);
+      await expect(mcp.call('actual_dashboard_widgets_copy', { widget_id: unknown, page_id: pageId })).rejects.toThrow(/not found/);
+      await expect(mcp.call('actual_dashboard_layout_update', { page_id: pageId, layout: [{ widget_id: unknown, x: 0, y: 0, width: 4, height: 2 }] })).rejects.toThrow(/not found/);
+      await expect(mcp.call('actual_dashboard_layout_update', { page_id: pageId, layout: [] })).rejects.toThrow();
+      expect(((await mcp.call('actual_dashboard_widgets_list', { page_id: pageId })) as any[])).toHaveLength(0);
+    } finally {
+      if (secondId) await mcp.call('actual_dashboard_pages_delete', { page_id: secondId });
+      if (pageId) await mcp.call('actual_dashboard_pages_delete', { page_id: pageId });
+    }
     const after = (await mcp.call('actual_dashboard_pages_list')) as any[];
     expect(after.map((p) => p.id)).toEqual(before.map((p) => p.id));
   });

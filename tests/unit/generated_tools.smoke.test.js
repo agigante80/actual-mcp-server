@@ -33,7 +33,12 @@ console.log('Running generated tools smoke tests');
   apiDefault.deletePayee = async () => {};
   apiDefault.getTags = async () => [{ id: '00000000-0000-0000-0000-0000000000aa', tag: 'groceries' }];
   apiDefault.getDashboardPages = async () => [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384, tombstone: false }, { id: '00000000-0000-4000-8000-0000000000d3', name: 'Second', sort_order: 32768, tombstone: false }];
-  apiDefault.getDashboardWidgets = async () => [];
+  apiDefault.getDashboardWidgets = async () => [{ id: '00000000-0000-4000-8000-0000000000d5', type: 'net-worth-card', dashboard_page_id: '00000000-0000-4000-8000-0000000000d1', x: 0, y: 0, width: 4, height: 2, meta: {}, tombstone: false }];
+  apiDefault.addDashboardWidget = async () => {};
+  apiDefault.updateDashboardWidget = async () => {};
+  apiDefault.removeDashboardWidget = async () => {};
+  apiDefault.copyDashboardWidget = async () => {};
+  apiDefault.updateDashboard = async () => {};
   apiDefault.createDashboardPage = async () => '00000000-0000-4000-8000-0000000000d2';
   apiDefault.renameDashboardPage = async () => {};
   apiDefault.deleteDashboardPage = async () => {};
@@ -164,7 +169,12 @@ console.log('Running generated tools smoke tests');
     createTransfer: { success: true, from_id: '00000000-0000-0000-0000-000000000003', to_id: null },
     getTags: [{ id: '00000000-0000-0000-0000-0000000000aa', tag: 'groceries' }],
     getDashboardPages: [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384 }],
-    getDashboardWidgets: [],
+    getDashboardWidgets: [{ id: '00000000-0000-4000-8000-0000000000d5', type: 'net-worth-card', dashboard_page_id: '00000000-0000-4000-8000-0000000000d1', x: 0, y: 0, width: 4, height: 2, meta: {} }],
+    addDashboardWidget: '00000000-0000-4000-8000-0000000000d6',
+    updateDashboardWidget: undefined,
+    removeDashboardWidget: undefined,
+    copyDashboardWidget: undefined,
+    updateDashboardLayout: undefined,
     createDashboardPage: '00000000-0000-4000-8000-0000000000d2',
     renameDashboardPage: undefined,
     deleteDashboardPage: undefined,
@@ -299,6 +309,12 @@ console.log('Running generated tools smoke tests');
   if (name.includes('dashboard_pages_create')) inputExample.name = 'Yearly';
   if (name.includes('dashboard_pages_rename')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d1', inputExample.name = 'Renamed';
   if (name.includes('dashboard_pages_delete') || name.includes('dashboard_pages_reset')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d3';
+  // #708: the widget id is the one getDashboardWidgets returns, the page the first one
+  if (name.includes('dashboard_widgets_add')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d1', inputExample.widget_type = 'net-worth-card';
+  if (name.includes('dashboard_widgets_update')) inputExample.widget_id = '00000000-0000-4000-8000-0000000000d5', inputExample.meta = { name: 'Net worth' };
+  if (name.includes('dashboard_widgets_remove')) inputExample.widget_id = '00000000-0000-4000-8000-0000000000d5';
+  if (name.includes('dashboard_widgets_copy')) inputExample.widget_id = '00000000-0000-4000-8000-0000000000d5', inputExample.page_id = '00000000-0000-4000-8000-0000000000d3';
+  if (name.includes('dashboard_layout_update')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d1', inputExample.layout = [{ widget_id: '00000000-0000-4000-8000-0000000000d5', x: 4, y: 0, width: 4, height: 2 }];
   if (name.includes('tags_create')) inputExample.tag = 'groceries';
   if (name.includes('tags_update')) inputExample.id = '00000000-0000-0000-0000-0000000000aa', inputExample.tag = 'food';
   if (name.includes('tags_delete')) inputExample.id = '00000000-0000-0000-0000-0000000000aa';
@@ -513,6 +529,10 @@ console.log('Running generated tools smoke tests');
       // #707: create returns { result: { id, success } }, the other page writers { result: { success } }
       if (n === 'dashboard_pages_create' && (typeof res?.result?.id !== 'string' || res.result.success !== true)) shapeErr(`expected { result: { id, success: true } }`);
       if (n === 'dashboard_pages_rename' || n === 'dashboard_pages_delete' || n === 'dashboard_pages_reset') {
+        if (res?.result?.success !== true) shapeErr(`expected { result: { success: true } }`);
+      }
+      if (n === 'dashboard_widgets_add' && (typeof res?.result?.id !== 'string' || res.result.success !== true)) shapeErr(`expected { result: { id, success: true } }`);
+      if (n === 'dashboard_widgets_update' || n === 'dashboard_widgets_remove' || n === 'dashboard_widgets_copy' || n === 'dashboard_layout_update') {
         if (res?.result?.success !== true) shapeErr(`expected { result: { success: true } }`);
       }
       // tags_create: createTool wraps returned id in { result }

@@ -27,7 +27,7 @@ WHAT IT TESTS
   Phase 6:   Transactions                   (12 operations)
   Phase 6b:  Schedules                       (5 operations)
   Phase 6c:  Tags                            (7 operations)
-  Phase 6d:  Dashboard reads and pages       (11 operations)
+  Phase 6d:  Dashboard reads, pages, widgets  (23 operations)
 ─────────────────────────────────────────────────────────────────────────────────
 ─── PROMPT START ────────────────────────────────────────────────────────────────
 
@@ -464,7 +464,7 @@ NEGATIVES for this phase:
 
 ---
 
-**Phase 6d: Dashboard reads and page writes (11 operations; the writes use a page this phase creates and deletes, never the default page):**
+**Phase 6d: Dashboard reads, page writes and widget writes (23 operations; the writes use a page this phase creates and deletes, never the default page):**
 
 - list_entities, type: "dashboard_page"
   Input: { type: "dashboard_page" }
@@ -509,6 +509,44 @@ NEGATIVES for the writes:
 - manage_dashboards, action: "create_page" with name ""
   Expect: a validation error, no page created.
 
+
+Widget and layout writes (#708), on `{new_page_id}` while it exists (run these after rename_page and before delete_page):
+- manage_dashboards, action: "add_widget"
+  Input: { action: "add_widget", page_id: "{new_page_id}", widget_type: "markdown-card", meta: { content: "MCP prompt widget" } }
+  Expect: { id, success: true }. Save the id as `{widget_id}`. list_entities type "dashboard_widget" for the page lists it with width 4 and height 2.
+
+- manage_dashboards, action: "update_widget"
+  Input: { action: "update_widget", widget_id: "{widget_id}", meta: { content: "MCP prompt widget changed" } }
+  Expect: success; the widget's meta is exactly the new object and its type is still markdown-card.
+
+- manage_dashboards, action: "update_layout"
+  Input: { action: "update_layout", page_id: "{new_page_id}", layout: [{ widget_id: "{widget_id}", x: 1, y: 40, width: 5, height: 3 }] }
+  Expect: success; the widget is at x 1, y 40, size 5 by 3.
+
+- manage_dashboards, action: "copy_widget"
+  Input: { action: "copy_widget", widget_id: "{widget_id}", page_id: "{dash_page_id}" }
+  Expect: success; the first page has one more widget. Remove that copy again with remove_widget.
+
+- manage_dashboards, action: "remove_widget"
+  Input: { action: "remove_widget", widget_id: "{widget_id}" }
+  Expect: success; the widget is no longer listed.
+
+NEGATIVES for the widget writes:
+- manage_dashboards, action: "add_widget" with page_id "00000000-0000-4000-8000-0000000000ff"
+  Expect: a not-found refusal, nothing created.
+- manage_dashboards, action: "add_widget" with a widget_id of your own
+  Expect: a validation error (the id is always generated), nothing overwritten.
+- manage_dashboards, action: "add_widget" with x 2 and no y, then with x 10, y 0 and no width
+  Expect: a validation error for each ("x and y", and "x + width must be at most 12").
+- manage_dashboards, action: "update_widget" with an unknown widget_id
+  Expect: a not-found refusal and no ghost widget.
+- manage_dashboards, action: "remove_widget" with an unknown widget_id
+  Expect: a not-found refusal.
+- manage_dashboards, action: "copy_widget" with an unknown page_id
+  Expect: a not-found refusal and no orphan widget.
+- manage_dashboards, action: "update_layout" listing a widget that is not on the page
+  Expect: a not-found refusal and nothing moved.
+
 ---
 
 **Phase 2 to 6d Summary:**
@@ -524,8 +562,8 @@ Phase 5b Batch/Upsert:     X / 4
 Phase 6  Transactions:     X / 12
 Phase 6b Schedules:        X / 5
 Phase 6c Tags:             X / 7
-Phase 6d Dashboard:        X / 11
-Total:                     X / 65
+Phase 6d Dashboard:        X / 23
+Total:                     X / 77
 Failed:        X
 Informational: X
 Active IDs: txn_acct_id={txn_acct_id}, txn1_id={txn1_id}, txn2_id={txn2_id}, payee_id={payee_id}, upsert_rule_id={upsert_rule_id}

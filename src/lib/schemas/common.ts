@@ -3,7 +3,7 @@
  * 
  * Common validation schemas used across MCP tools for Actual Budget.
  * These schemas provide consistent validation, better error messages,
- * and reduce duplication across the 95 tool definitions.
+ * and reduce duplication across the 100 tool definitions.
  */
 
 import { z } from 'zod';
@@ -97,6 +97,11 @@ export const dashboardPageIdSchema = z
   .string()
   .regex(UUID_PATTERN, 'Invalid dashboard page ID format (expected UUID)')
   .describe('Dashboard page UUID');
+
+export const dashboardWidgetIdSchema = z
+  .string()
+  .regex(UUID_PATTERN, 'Invalid dashboard widget ID format (expected UUID)')
+  .describe('Dashboard widget UUID');
 
 /**
  * Tag name (#699). A tag is the `#word` written in a transaction's notes, and upstream
@@ -333,6 +338,7 @@ export const CommonSchemas = {
   accountGroupId: accountGroupIdSchema,
   tagId: tagIdSchema,
   dashboardPageId: dashboardPageIdSchema,
+  dashboardWidgetId: dashboardWidgetIdSchema,
   tagName: tagNameSchema,
   tagColor: tagColorSchema,
   scheduleId: scheduleIdSchema,

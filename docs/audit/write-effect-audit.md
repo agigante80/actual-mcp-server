@@ -190,6 +190,11 @@ merely proposed. Where it says OPEN, the ticket exists and the behaviour is stil
 | `actual_dashboard_pages_rename` | #707: upstream creates a ghost page for an unknown id, so the adapter lists the pages first and throws `NotFoundRefusal` in the SAME queued operation as the write |
 | `actual_dashboard_pages_delete` | #707: upstream does nothing for an unknown id, so the same adapter pre-check applies; the only page is refused with a `ConflictRefusal` before the write (upstream also throws `Cannot delete the last dashboard page`) |
 | `actual_dashboard_pages_reset` | #707: upstream does nothing for an unknown id, so the same adapter pre-check applies; a reset replaces the widgets with the 12 defaults and has no undo |
+| `actual_dashboard_widgets_add` | #708: upstream silently overwrites an existing widget id, so the adapter generates the id itself and a caller never supplies one; an unknown page is refused (`NotFoundRefusal`) and a custom report id is checked, in the SAME queued operation as the write; one raw call, never retried |
+| `actual_dashboard_widgets_update` | #708: upstream creates a ghost row for an unknown id and replaces `meta` whole, so the adapter reads the widget first (`NotFoundRefusal`), checks `meta` against the stored type (`ConflictRefusal`) and sends only `id` and `meta` |
+| `actual_dashboard_widgets_remove` | #708: upstream is silent on an unknown id, so the same adapter pre-check applies; removal has no undo |
+| `actual_dashboard_widgets_copy` | #708: upstream throws for an unknown widget but does not check the target page (an orphan), so the adapter checks both; not idempotent, never retried |
+| `actual_dashboard_layout_update` | #708: upstream creates a ghost row for an unknown id, so the adapter checks the page and that every id is on it before any write, and sends only `id`, `x`, `y`, `width` and `height` |
 | `actual_rules_update` | adapter throws `Rule with id <id> not found` |
 | `actual_payees_delete` (unknown id) | adapter pre-check against `getPayees()` |
 | `actual_budgets_set_amount` (unknown category) | adapter pre-check since #89 |
