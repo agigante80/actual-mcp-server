@@ -519,6 +519,10 @@ settings still decide per operation: a compact tool is listed when any operation
 is selected, an action whose operation is hidden is refused naming the setting, and a
 compact tool with a write-capable action is hidden whole under `MCP_READ_ONLY=true`. When both settings hide a tool, the refusal names `MCP_READ_ONLY`, because no toolset change can publish it while read-only is on.
 
+The deprecated alias `manage_tags` (#705) is not in `tools/list` but stays callable while
+`manage_categories` is published. It only reaches tag create, update and delete, and each of
+those stays subject to the settings above.
+
 - `MCP_READ_ONLY=true` hides and refuses every write-capable tool: every tool that
   reaches the adapter write queue, plus `actual_bank_sync`, `actual_budgets_export`,
   `actual_budgets_switch` and `actual_session_close`. The rest stay published.

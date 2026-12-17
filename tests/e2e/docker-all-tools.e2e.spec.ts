@@ -4729,10 +4729,10 @@ test.describe('Docker E2E - compact get_context and list_entities (#672)', () =>
   test('manage_dashboards - create_page, rename_page, reset_page and delete_page on a page of its own (#707)', async ({ mcp }) => {
     const before = (await mcp.call('list_entities', { type: 'dashboard_page' })) as any[];
     const created = await mcp.call('manage_dashboards', { action: 'create_page', name: 'E2E page' });
-    expect(created.success).toBe(true);
-    const id = created.id as string;
-    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    const id = created?.id as string | undefined;
     try {
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(created.success).toBe(true);
       let pages = (await mcp.call('list_entities', { type: 'dashboard_page' })) as any[];
       expect(pages).toHaveLength(before.length + 1);
       expect(pages.find((p) => p.id === id)?.name).toBe('E2E page');
@@ -4746,7 +4746,7 @@ test.describe('Docker E2E - compact get_context and list_entities (#672)', () =>
       expect(widgets.length).toBeGreaterThanOrEqual(1);
       expect(widgets.every((w) => w.dashboard_page_id === id)).toBe(true);
     } finally {
-      await mcp.call('manage_dashboards', { action: 'delete_page', page_id: id });
+      if (id) await mcp.call('manage_dashboards', { action: 'delete_page', page_id: id });
     }
     const after = (await mcp.call('list_entities', { type: 'dashboard_page' })) as any[];
     expect(after.map((p) => p.id)).toEqual(before.map((p) => p.id));
@@ -7250,9 +7250,10 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
   test('actual_dashboard_pages_create, rename, reset and delete - a page lifecycle, and an unknown page is refused (#707)', async ({ mcp }) => {
     const before = (await mcp.call('actual_dashboard_pages_list')) as any[];
     const created = await mcp.call('actual_dashboard_pages_create', { name: 'E2E legacy page' });
-    expect(created.success).toBe(true);
-    const id = created.id as string;
+    const id = created?.id as string | undefined;
     try {
+      expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(created.success).toBe(true);
       await mcp.call('actual_dashboard_pages_rename', { page_id: id, name: 'E2E legacy page renamed' });
       const pages = (await mcp.call('actual_dashboard_pages_list')) as any[];
       expect(pages.find((p) => p.id === id)?.name).toBe('E2E legacy page renamed');
@@ -7260,7 +7261,7 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
       const widgets = (await mcp.call('actual_dashboard_widgets_list', { page_id: id })) as any[];
       expect(widgets.length).toBeGreaterThanOrEqual(1);
     } finally {
-      await mcp.call('actual_dashboard_pages_delete', { page_id: id });
+      if (id) await mcp.call('actual_dashboard_pages_delete', { page_id: id });
     }
     const unknown = '00000000-0000-4000-8000-0000000000ff';
     await expect(mcp.call('actual_dashboard_pages_rename', { page_id: unknown, name: 'Ghost' })).rejects.toThrow(/not found/);

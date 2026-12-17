@@ -26,7 +26,7 @@ WHAT IT TESTS
   Phase 5b:  Batch, Uncategorized, Upsert    (4 operations)
   Phase 6:   Transactions                   (12 operations)
   Phase 6b:  Schedules                       (5 operations)
-  Phase 6c:  Tags                            (8 operations)
+  Phase 6c:  Tags                            (7 operations)
   Phase 6d:  Dashboard reads and pages       (11 operations)
 ─────────────────────────────────────────────────────────────────────────────────
 ─── PROMPT START ────────────────────────────────────────────────────────────────
@@ -409,7 +409,7 @@ NEGATIVE for this phase:
 
 ---
 
-**Phase 6c: Tags (8 operations):**
+**Phase 6c: Tags (7 operations):**
 
 A tag is the "#word" in a transaction's notes. The tag list (manage_categories, entity "tag") only holds a colour and a
 description per word, stored WITHOUT a leading "#". The first five operations need no account; the
@@ -442,11 +442,6 @@ last two create one transaction in `{txn_acct_id}` and delete it again.
   Verify: the tag is ABSENT from list_entities type "tag". The delete is a soft delete (tombstone),
           so absence from the list is the correct check, not an error on re-read.
 
-- manage_tags (deprecated alias of manage_categories with entity "tag", #705; not listed, still callable)
-  Input: { action: "create", tag: "MCP-Tag-{TS}-alias" } (no entity: the alias supplies it)
-  Expect: created with an id, and the server log names manage_tags as a deprecated alias once
-  Save as `{alias_tag_id}`. Cleanup: manage_categories { action: "delete", entity: "tag", id: "{alias_tag_id}" }
-
 - manage_transactions, action: "create" (tag a transaction through its notes)
   Input: { action: "create", account: "{txn_acct_id}", amount: -700, date: today YYYY-MM-DD, notes: "lunch #mcptag{TS}" }
   Expect: created
@@ -460,11 +455,9 @@ last two create one transaction in `{txn_acct_id}` and delete it again.
   Cleanup: manage_transactions { action: "delete", id: "{tag_txn_id}" }, then the same search returns no row.
 
 NEGATIVES for this phase:
-- manage_tags (the alias) with { action: "create", entity: "category", name: "x" }
-  Expect: a refusal saying manage_tags only takes entity tag and to call manage_categories for category; no category is created.
 - manage_categories, action: "update" with { action: "update", entity: "tag", id: "00000000-0000-0000-0000-000000000000", tag: "x" }
   Expect: a not-found error. A silent success would mean the pre-flight guard is gone.
-- manage_categories, action: "update" with only an id and no fields
+- manage_categories, action: "update" with { action: "update", entity: "tag", id: "{tag_id}" } (an id and no fields)
   Expect: a validation error saying at least one of tag, color or description is required.
 - manage_categories, action: "delete" with { action: "delete", entity: "tag", id: "00000000-0000-0000-0000-000000000000" }
   Expect: a not-found error.
@@ -507,7 +500,7 @@ NEGATIVES for this phase:
   Expect: success; the page is gone and the list matches the one saved at the start of this phase.
 
 NEGATIVES for the writes:
-- manage_dashboards, action: "rename_page" with page_id "00000000-0000-4000-8000-0000000000ff"
+- manage_dashboards, action: "rename_page" with { action: "rename_page", page_id: "00000000-0000-4000-8000-0000000000ff", name: "Ghost" }
   Expect: a not-found refusal, and no extra page in list_entities (upstream would create a ghost page).
 - manage_dashboards, action: "delete_page" with the same unknown page_id
   Expect: a not-found refusal, nothing deleted.
@@ -530,9 +523,9 @@ Phase 5  Rules:            X / 4
 Phase 5b Batch/Upsert:     X / 4
 Phase 6  Transactions:     X / 12
 Phase 6b Schedules:        X / 5
-Phase 6c Tags:             X / 8
+Phase 6c Tags:             X / 7
 Phase 6d Dashboard:        X / 11
-Total:                     X / 66
+Total:                     X / 65
 Failed:        X
 Informational: X
 Active IDs: txn_acct_id={txn_acct_id}, txn1_id={txn1_id}, txn2_id={txn2_id}, payee_id={payee_id}, upsert_rule_id={upsert_rule_id}

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { CommonSchemas } from '../../lib/schemas/common.js';
 import { asFields, needs, strict } from '../refine.js';
-import type { CompactActionRow, CompactToolSpec } from '../types.js';
+import { FULL_SURFACE } from '../types.js';
+import type { CompactActionRow, CompactToolSpec, DescriptionContext } from '../types.js';
 
 /**
  * manage_dashboards (#707): the compact front for the four dashboard PAGE writers. Selector
@@ -48,20 +49,28 @@ const pageOnlyFields = (action: string) =>
     }),
   );
 
-export const manageDashboards: CompactToolSpec = {
-  name: 'manage_dashboards',
-  domain: 'Changing data',
-  summary: 'Create, rename, delete or reset dashboard pages.',
-  examplePrompt: 'Add a dashboard page called Yearly overview.',
-  description:
+/** Names list_entities only when the same surface publishes it (#770); the four page actions share one toolset. */
+function describe(ctx: DescriptionContext): string {
+  return (
     'Create, rename, delete or reset dashboard pages; pick one `action`. Writes. ' +
-    'To read pages and widgets use list_entities with type dashboard_page or dashboard_widget. Other fields are refused. ' +
+    (ctx.hasTool('list_entities') ? 'To read pages and widgets use list_entities with type dashboard_page or dashboard_widget. ' : '') +
+    'Other fields are refused. ' +
     'create_page: name. ' +
     'rename_page: page_id and name. ' +
     'delete_page: page_id; DESTRUCTIVE: the page and its widgets are removed; the only page is refused. ' +
     'reset_page: page_id; DESTRUCTIVE: its widgets are replaced by the 12 defaults, no undo. ' +
     'An unknown page_id is refused. ' +
-    'Returns { result: { id, success: true } } (create_page), { result: { success: true } } (others).',
+    'Returns { result: { id, success: true } } (create_page), { result: { success: true } } (others).'
+  );
+}
+
+export const manageDashboards: CompactToolSpec = {
+  name: 'manage_dashboards',
+  domain: 'Changing data',
+  summary: 'Create, rename, delete or reset dashboard pages.',
+  examplePrompt: 'Add a dashboard page called Yearly overview.',
+  description: describe(FULL_SURFACE),
+  describeFor: describe,
   selector: 'action',
   actions: new Map<string, CompactActionRow>([
     ['create_page', { legacy: 'actual_dashboard_pages_create', fields: createFields }],

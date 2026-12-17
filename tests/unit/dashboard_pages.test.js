@@ -23,19 +23,20 @@ const NEW_ID = '60000000-0000-4000-8000-0000000000aa';
 
 let pages = [];
 let calls = [];
-let failCreateOnce = false;
+let failNextWrite = false;
+// A retry would make a second raw call, which succeeds: one call and an error prove there is none.
+const raw = (...call) => {
+  calls.push(call);
+  if (failNextWrite) { failNextWrite = false; throw new Error('network down'); }
+};
 const apiMod = await import('@actual-app/api');
 const apiDefault = (apiMod.default || apiMod);
 apiDefault.sync = async () => {};
 apiDefault.getDashboardPages = async () => pages.map((p) => ({ ...p }));
-apiDefault.createDashboardPage = async (name) => {
-  calls.push(['create', name]);
-  if (failCreateOnce) { failCreateOnce = false; throw new Error('network down'); }
-  return NEW_ID;
-};
-apiDefault.renameDashboardPage = async (id, name) => { calls.push(['rename', id, name]); };
-apiDefault.deleteDashboardPage = async (id) => { calls.push(['delete', id]); };
-apiDefault.resetDashboard = async (id) => { calls.push(['reset', id]); };
+apiDefault.createDashboardPage = async (name) => { raw('create', name); return NEW_ID; };
+apiDefault.renameDashboardPage = async (id, name) => { raw('rename', id, name); };
+apiDefault.deleteDashboardPage = async (id) => { raw('delete', id); };
+apiDefault.resetDashboard = async (id) => { raw('reset', id); };
 
 const adapterMod = await import('../../dist/src/lib/actual-adapter.js');
 adapterMod._setSkipApiInitForTests(true);
@@ -55,10 +56,20 @@ console.log('\n[#707] create');
   check(calls.length === 1 && calls[0][0] === 'create' && calls[0][1] === 'Yearly', 'the raw create got the name', JSON.stringify(calls));
   const res = await tools.create.call({ name: 'Yearly' });
   check(res?.result?.id === NEW_ID && res.result.success === true, 'tool: { result: { id, success } }', JSON.stringify(res));
-  setup([P_ONE]);
-  failCreateOnce = true;
-  const r = await attempt(() => adapter.createDashboardPage('Once'));
-  check(r.err && calls.length === 1, 'a failed create is NOT retried (one raw call)', String(calls.length));
+}
+
+console.log('\n[#707] NEGATIVE: a failed write is not retried');
+for (const [op, run] of [
+  ['create', () => adapter.createDashboardPage('Once')],
+  ['rename', () => adapter.renameDashboardPage(P_TWO, 'Once')],
+  ['delete', () => adapter.deleteDashboardPage(P_TWO)],
+  ['reset', () => adapter.resetDashboardPage(P_TWO)],
+]) {
+  setup([P_ONE, P_TWO]);
+  failNextWrite = true;
+  const r = await attempt(run);
+  check(/network down/.test(r.err?.message ?? ''), `${op}: the failure reaches the caller`, String(r.err));
+  check(calls.length === 1 && calls[0][0] === op, `${op}: exactly one raw call`, JSON.stringify(calls));
 }
 
 console.log('\n[#707] rename');
@@ -113,14 +124,21 @@ console.log('\n[#707] NEGATIVE: the only page cannot be deleted');
 
 console.log('\n[#707] NEGATIVE: schemas');
 {
-  check(!tools.create.inputSchema.safeParse({}).success, 'create: name is required');
-  check(!tools.create.inputSchema.safeParse({ name: '' }).success, 'create: an empty name is refused');
-  check(!tools.create.inputSchema.safeParse({ name: 'x'.repeat(256) }).success, 'create: a 256 character name is refused');
+  const refused = (tool, input, path, re, label) => {
+    const res = tools[tool].inputSchema.safeParse(input);
+    const issues = res.error?.issues ?? [];
+    check(!res.success && issues.some((i) => i.path.join('.') === path && re.test(i.message)), `${tool}: ${label}`, JSON.stringify(issues));
+  };
+  const badId = /Invalid dashboard page ID format \(expected UUID\)/;
+  const missing = /expected string, received undefined/;
+  refused('create', {}, 'name', missing, 'name is required');
+  refused('create', { name: '' }, 'name', /Name cannot be empty/, 'an empty name is refused');
+  refused('create', { name: 'x'.repeat(256) }, 'name', /Name cannot exceed 255 characters/, 'a 256 character name is refused');
   check(tools.create.inputSchema.safeParse({ name: 'x'.repeat(255) }).success, 'create: 255 characters are accepted');
-  check(!tools.rename.inputSchema.safeParse({ page_id: P_ONE }).success, 'rename: name is required');
-  check(!tools.rename.inputSchema.safeParse({ page_id: 'nope', name: 'a' }).success, 'rename: a malformed page_id is refused');
-  check(!tools.delete.inputSchema.safeParse({}).success, 'delete: page_id is required');
-  check(!tools.reset.inputSchema.safeParse({ page_id: 'nope' }).success, 'reset: a malformed page_id is refused');
+  refused('rename', { page_id: P_ONE }, 'name', missing, 'name is required');
+  refused('rename', { page_id: 'nope', name: 'a' }, 'page_id', badId, 'a malformed page_id is refused');
+  refused('delete', {}, 'page_id', missing, 'page_id is required');
+  refused('reset', { page_id: 'nope' }, 'page_id', badId, 'a malformed page_id is refused');
 }
 
 if (failures > 0) { console.error(`\n${failures} check(s) failed`); process.exit(1); }
