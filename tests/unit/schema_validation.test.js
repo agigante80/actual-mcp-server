@@ -739,6 +739,24 @@ async function expectCallError(tool, input, label) {
   if (!expectParseError(dashboard_widgets_tool, { page_id: 'not-an-id' }, 'malformed page_id rejected', /Invalid dashboard page ID format \(expected UUID\)/)) fail();
   if (!expectParseError(dashboard_widgets_tool, { page_id: '' }, 'empty page_id rejected', /Invalid dashboard page ID format/)) fail();
 
+  // ── dashboard page writers (#707) ──────────────────────────────────────
+  console.log('\n[dashboard pages -- schema validation]');
+  const dp_create = await import('../../dist/src/tools/dashboard_pages_create.js').then(m => m.default);
+  const dp_rename = await import('../../dist/src/tools/dashboard_pages_rename.js').then(m => m.default);
+  const dp_delete = await import('../../dist/src/tools/dashboard_pages_delete.js').then(m => m.default);
+  const dp_reset = await import('../../dist/src/tools/dashboard_pages_reset.js').then(m => m.default);
+  const DP_ID = '60000000-0000-4000-8000-000000000001';
+  if (!expectParseOk(dp_create, { name: 'Yearly' }, 'create: a name accepted')) fail();
+  if (!expectParseError(dp_create, {}, 'create: name required')) fail();
+  if (!expectParseError(dp_create, { name: '' }, 'create: empty name rejected')) fail();
+  if (!expectParseOk(dp_rename, { page_id: DP_ID, name: 'New' }, 'rename: page_id and name accepted')) fail();
+  if (!expectParseError(dp_rename, { page_id: DP_ID }, 'rename: name required')) fail();
+  if (!expectParseError(dp_rename, { page_id: 'not-an-id', name: 'x' }, 'rename: malformed page_id rejected', /Invalid dashboard page ID format/)) fail();
+  if (!expectParseOk(dp_delete, { page_id: DP_ID }, 'delete: page_id accepted')) fail();
+  if (!expectParseError(dp_delete, {}, 'delete: page_id required')) fail();
+  if (!expectParseOk(dp_reset, { page_id: DP_ID }, 'reset: page_id accepted')) fail();
+  if (!expectParseError(dp_reset, { page_id: 'x' }, 'reset: malformed page_id rejected', /Invalid dashboard page ID format/)) fail();
+
   // ── actual_tags_update ──────────────────────────────────────────────────
   console.log('\n[actual_tags_update -- schema validation]');
   const tags_update_tool = await import('../../dist/src/tools/tags_update.js').then(m => m.default);

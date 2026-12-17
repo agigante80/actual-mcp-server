@@ -144,7 +144,7 @@ check('every *_delete tool is classified destructive', () => {
   const missing = names.filter((n) => /_delete$/.test(n) && !_ANNOTATION_SETS.DESTRUCTIVE.has(n));
   assert.strictEqual(missing.length, 0, `deletes not marked destructive: ${missing.join(', ')}`);
   // And the non-obvious members are present for reasons recorded at the set.
-  for (const n of ['actual_accounts_close', 'actual_transactions_update', 'actual_payees_merge']) {
+  for (const n of ['actual_accounts_close', 'actual_transactions_update', 'actual_payees_merge', 'actual_dashboard_pages_reset' /* #707: replaces the widgets, no undo */]) {
     assert.ok(_ANNOTATION_SETS.DESTRUCTIVE.has(n), `${n} must be marked destructive`);
   }
 });

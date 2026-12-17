@@ -27,7 +27,7 @@ WHAT IT TESTS
   Phase 6:   Transactions                   (12 operations)
   Phase 6b:  Schedules                       (5 operations)
   Phase 6c:  Tags                            (8 operations)
-  Phase 6d:  Dashboard reads                 (3 operations)
+  Phase 6d:  Dashboard reads and pages       (11 operations)
 ─────────────────────────────────────────────────────────────────────────────────
 ─── PROMPT START ────────────────────────────────────────────────────────────────
 
@@ -471,7 +471,7 @@ NEGATIVES for this phase:
 
 ---
 
-**Phase 6d: Dashboard reads (3 operations, read only, nothing to clean up):**
+**Phase 6d: Dashboard reads and page writes (11 operations; the writes use a page this phase creates and deletes, never the default page):**
 
 - list_entities, type: "dashboard_page"
   Input: { type: "dashboard_page" }
@@ -490,6 +490,32 @@ NEGATIVES for this phase:
 - list_entities, type: "dashboard_widget" with page_id "00000000-0000-4000-8000-0000000000ff"
   Expect: a not-found refusal that points at list_entities with type dashboard_page, not an empty list.
 
+- manage_dashboards, action: "create_page"
+  Input: { action: "create_page", name: "MCP prompt page" }
+  Expect: { id, success: true }. Save the id as `{new_page_id}`. list_entities type "dashboard_page" now lists one more page.
+
+- manage_dashboards, action: "rename_page"
+  Input: { action: "rename_page", page_id: "{new_page_id}", name: "MCP prompt page renamed" }
+  Expect: success; the page is listed under the new name.
+
+- manage_dashboards, action: "reset_page"
+  Input: { action: "reset_page", page_id: "{new_page_id}" }
+  Expect: success; list_entities type "dashboard_widget" for the page returns the default widgets (at least one).
+
+- manage_dashboards, action: "delete_page"
+  Input: { action: "delete_page", page_id: "{new_page_id}" }
+  Expect: success; the page is gone and the list matches the one saved at the start of this phase.
+
+NEGATIVES for the writes:
+- manage_dashboards, action: "rename_page" with page_id "00000000-0000-4000-8000-0000000000ff"
+  Expect: a not-found refusal, and no extra page in list_entities (upstream would create a ghost page).
+- manage_dashboards, action: "delete_page" with the same unknown page_id
+  Expect: a not-found refusal, nothing deleted.
+- manage_dashboards, action: "reset_page" with the same unknown page_id
+  Expect: a not-found refusal, nothing changed.
+- manage_dashboards, action: "create_page" with name ""
+  Expect: a validation error, no page created.
+
 ---
 
 **Phase 2 to 6d Summary:**
@@ -505,8 +531,8 @@ Phase 5b Batch/Upsert:     X / 4
 Phase 6  Transactions:     X / 12
 Phase 6b Schedules:        X / 5
 Phase 6c Tags:             X / 8
-Phase 6d Dashboard:        X / 3
-Total:                     X / 58
+Phase 6d Dashboard:        X / 11
+Total:                     X / 66
 Failed:        X
 Informational: X
 Active IDs: txn_acct_id={txn_acct_id}, txn1_id={txn1_id}, txn2_id={txn2_id}, payee_id={payee_id}, upsert_rule_id={upsert_rule_id}

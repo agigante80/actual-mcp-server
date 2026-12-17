@@ -32,8 +32,12 @@ console.log('Running generated tools smoke tests');
   apiDefault.deleteSchedule = async () => {};
   apiDefault.deletePayee = async () => {};
   apiDefault.getTags = async () => [{ id: '00000000-0000-0000-0000-0000000000aa', tag: 'groceries' }];
-  apiDefault.getDashboardPages = async () => [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384, tombstone: false }];
+  apiDefault.getDashboardPages = async () => [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384, tombstone: false }, { id: '00000000-0000-4000-8000-0000000000d3', name: 'Second', sort_order: 32768, tombstone: false }];
   apiDefault.getDashboardWidgets = async () => [];
+  apiDefault.createDashboardPage = async () => '00000000-0000-4000-8000-0000000000d2';
+  apiDefault.renameDashboardPage = async () => {};
+  apiDefault.deleteDashboardPage = async () => {};
+  apiDefault.resetDashboard = async () => {};
   // #429 account groups
   apiDefault.getAccountGroups = async () => [{ id: '00000000-0000-0000-0000-0000000000bb', name: 'Savings', sort_order: 0 }];
   apiDefault.createAccountGroup = async () => '00000000-0000-0000-0000-0000000000bb';
@@ -161,6 +165,10 @@ console.log('Running generated tools smoke tests');
     getTags: [{ id: '00000000-0000-0000-0000-0000000000aa', tag: 'groceries' }],
     getDashboardPages: [{ id: '00000000-0000-4000-8000-0000000000d1', name: 'Main', sort_order: 16384 }],
     getDashboardWidgets: [],
+    createDashboardPage: '00000000-0000-4000-8000-0000000000d2',
+    renameDashboardPage: undefined,
+    deleteDashboardPage: undefined,
+    resetDashboardPage: undefined,
     getAccountGroups: [{ id: '00000000-0000-0000-0000-0000000000bb', name: 'Savings', sort_order: 0 }],
     createAccountGroup: '00000000-0000-0000-0000-0000000000bb',
     updateAccountGroup: undefined,
@@ -288,6 +296,9 @@ console.log('Running generated tools smoke tests');
   if (name.includes('schedules_dates')) inputExample.schedule_id = '00000000-0000-0000-0000-000000000099';
   if (name.includes('transfers_create')) inputExample.from_account = '11111111-1111-1111-1111-111111111111', inputExample.to_account = '22222222-2222-2222-2222-222222222222', inputExample.amount = 5000, inputExample.date = '2025-01-15';
   if (name.includes('dashboard_widgets_list')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d1';
+  if (name.includes('dashboard_pages_create')) inputExample.name = 'Yearly';
+  if (name.includes('dashboard_pages_rename')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d1', inputExample.name = 'Renamed';
+  if (name.includes('dashboard_pages_delete') || name.includes('dashboard_pages_reset')) inputExample.page_id = '00000000-0000-4000-8000-0000000000d3';
   if (name.includes('tags_create')) inputExample.tag = 'groceries';
   if (name.includes('tags_update')) inputExample.id = '00000000-0000-0000-0000-0000000000aa', inputExample.tag = 'food';
   if (name.includes('tags_delete')) inputExample.id = '00000000-0000-0000-0000-0000000000aa';
@@ -498,6 +509,11 @@ console.log('Running generated tools smoke tests');
       // tags_list / payees_common_list: createTool wraps array in { result }
       if (n === 'tags_list' || n === 'payees_common_list' || n === 'dashboard_pages_list' || n === 'dashboard_widgets_list') {
         if (!Array.isArray(res?.result)) shapeErr(`expected { result: array }`);
+      }
+      // #707: create returns { result: { id, success } }, the other page writers { result: { success } }
+      if (n === 'dashboard_pages_create' && (typeof res?.result?.id !== 'string' || res.result.success !== true)) shapeErr(`expected { result: { id, success: true } }`);
+      if (n === 'dashboard_pages_rename' || n === 'dashboard_pages_delete' || n === 'dashboard_pages_reset') {
+        if (res?.result?.success !== true) shapeErr(`expected { result: { success: true } }`);
       }
       // tags_create: createTool wraps returned id in { result }
       if (n === 'tags_create') {

@@ -94,6 +94,10 @@ export const API_TO_TOOL = {
   // dashboards (#706)
   getDashboardPages: 'actual_dashboard_pages_list',
   getDashboardWidgets: 'actual_dashboard_widgets_list',
+  createDashboardPage: 'actual_dashboard_pages_create',
+  renameDashboardPage: 'actual_dashboard_pages_rename',
+  deleteDashboardPage: 'actual_dashboard_pages_delete',
+  resetDashboard: 'actual_dashboard_pages_reset',
   // tags (#184)
   getTags: 'actual_tags_list',
   createTag: 'actual_tags_create',

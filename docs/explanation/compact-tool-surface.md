@@ -289,6 +289,17 @@ Per compact tool, the fields per selector value. "Legacy tool" is without the `a
 | `import` | `budgets_import` | none | path, base64, type, filename | exactly one of path and base64; `type` has no default here (the legacy default `actual` applies); adds a new local copy and normally uploads a NEW server budget file that no tool removes; replaces nothing, and the session stays on its own configured budget (#687) |
 | `export` | `budgets_export` | none | filename | writes a .zip into the server export directory and overwrites a file of the same name; the contents are not returned |
 
+**`manage_dashboards`** (selector `action`, required; #707)
+
+| Value | Legacy tool (without `actual_`) | Required fields | Optional fields | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `create_page` | `dashboard_pages_create` | name | none | returns `{ id, success }`; not retried |
+| `rename_page` | `dashboard_pages_rename` | page_id, name | none | an unknown page is refused (upstream would create a ghost page) |
+| `delete_page` | `dashboard_pages_delete` | page_id | none | DESTRUCTIVE; the only remaining page is refused with a conflict |
+| `reset_page` | `dashboard_pages_reset` | page_id | none | DESTRUCTIVE; replaces the widgets with the 12 defaults, no undo |
+
+The keys are `page_id` and `name`, never a plain `id`, so a later widget action can add `widget_id` to the same tool.
+
 ## Prompt visibility per surface (#660)
 
 MCP prompts (`prompts/list`, `prompts/get`) are offered only when every tool a prompt names is in the published tool list, so the list follows the same policy as `tools/list`. The offered list is computed once at startup and is the same for every session and principal; the budget ACL does not affect it.

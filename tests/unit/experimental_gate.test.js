@@ -275,8 +275,10 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // actual_budgets_set_amount, so legacy 128834 and all 173920.
 // #705 (manage_tags merged into manage_categories) removes one compact tool: compact 45259 to 44410,
 // all 175565 to 174716. The legacy list is unchanged.
-const DEFAULT_BYTES = { legacy: 130307, compact: 44410, all: 174716 };
-const DEFAULT_COUNT = { legacy: 87, compact: 14, all: 101 };
+// #707 (four dashboard page tools and manage_dashboards) grows the surfaces on purpose: legacy 130307 to 133971,
+// compact 44410 to 45567, all 174716 to 179537; counts legacy 91, compact 15, all 106.
+const DEFAULT_BYTES = { legacy: 133971, compact: 45567, all: 179537 };
+const DEFAULT_COUNT = { legacy: 91, compact: 15, all: 106 };
 const LIST_ENTITIES_DEFAULT_BYTES = 4072;
 
 async function listEntries(surface, experimental) {
@@ -309,7 +311,7 @@ await check('default configuration: the published list_entities entry is the sam
   assert.strictEqual(bytes(entries.find((e) => e.name === 'list_entities')), LIST_ENTITIES_DEFAULT_BYTES);
 });
 
-await check('with the feature on, the legacy list gains exactly the feature tools and the compact list keeps its 14 tools', async () => {
+await check('with the feature on, the legacy list gains exactly the feature tools and the compact list keeps its 15 tools', async () => {
   const legacy = await listEntries('legacy', FEATURE);
   assert.strictEqual(legacy.length, DEFAULT_COUNT.legacy + FEATURE_TOOLS.length);
   assert.ok(legacy.some((e) => e.name === GATED));

@@ -31,6 +31,7 @@ const COMPACT_NAMES = [
   'manage_transactions',
   'manage_budget_months',
   'manage_budget_files',
+  'manage_dashboards',
 ];
 
 const REFUSAL =
@@ -42,7 +43,7 @@ test.describe('compact surface (MCP_TOOL_SURFACE=compact)', () => {
   test('tools/list is exactly the 14 compact names and none start with actual_', async ({ mcp }) => {
     const names = (await mcp.listTools()).map((t: { name: string }) => t.name);
     expect([...names].sort()).toEqual([...COMPACT_NAMES].sort());
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
     expect(names.filter((n: string) => n.startsWith('actual_'))).toEqual([]);
   });
 

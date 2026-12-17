@@ -135,6 +135,10 @@ const DESTRUCTIVE = new Set<string>([
   // experimental feature off, which is the conservative direction for a hint. tool_annotations.test.js derives this rule
   // from the compact routes, so a compact tool that gains a destructive target fails the build until it is listed here.
   'manage_budget_months',
+  // #707: delete_page removes a page and its widgets and reset_page replaces them; neither can be undone.
+  'manage_dashboards',
+  'actual_dashboard_pages_delete',
+  'actual_dashboard_pages_reset',
   'actual_account_groups_delete',
   'actual_accounts_close',
   'actual_accounts_delete',
@@ -198,6 +202,9 @@ const DESTRUCTIVE = new Set<string>([
  */
 const ADDITIVE = new Set<string>([
   'actual_account_groups_create',
+  // #707: create adds a page each call (not idempotent); rename changes one field.
+  'actual_dashboard_pages_create',
+  'actual_dashboard_pages_rename',
   'actual_account_groups_update',
   'actual_accounts_create',
   'actual_accounts_reopen',
@@ -286,6 +293,9 @@ const IDEMPOTENT = new Set<string>([
   'actual_categories_update',
   'actual_category_groups_delete',
   'actual_category_groups_update',
+  // #707: a repeated rename leaves the same name; a repeated delete is refused and changes nothing.
+  'actual_dashboard_pages_delete',
+  'actual_dashboard_pages_rename',
   'actual_notes_update',
   'actual_payees_delete',
   'actual_payees_update',

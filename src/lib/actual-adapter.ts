@@ -60,6 +60,10 @@ const {
   getTags: rawGetTags,
   getDashboardPages: rawGetDashboardPages,
   getDashboardWidgets: rawGetDashboardWidgets,
+  createDashboardPage: rawCreateDashboardPageUnguarded,
+  renameDashboardPage: rawRenameDashboardPageUnguarded,
+  deleteDashboardPage: rawDeleteDashboardPageUnguarded,
+  resetDashboard: rawResetDashboardUnguarded,
   createTag: rawCreateTagUnguarded,
   updateTag: rawUpdateTagUnguarded,
   deleteTag: rawDeleteTagUnguarded,
@@ -131,6 +135,10 @@ const rawDeleteSchedule = guarded(rawDeleteScheduleUnguarded);
 const rawCreateTag = guarded(rawCreateTagUnguarded);
 const rawUpdateTag = guarded(rawUpdateTagUnguarded);
 const rawDeleteTag = guarded(rawDeleteTagUnguarded);
+const rawCreateDashboardPage = guarded(rawCreateDashboardPageUnguarded);
+const rawRenameDashboardPage = guarded(rawRenameDashboardPageUnguarded);
+const rawDeleteDashboardPage = guarded(rawDeleteDashboardPageUnguarded);
+const rawResetDashboard = guarded(rawResetDashboardUnguarded);
 const rawUpdateNote = guarded(rawUpdateNoteUnguarded);
 const rawImportBudget = guarded(rawImportBudgetUnguarded);
 const rawCreateAccountGroup = guarded(rawCreateAccountGroupUnguarded);
@@ -6215,6 +6223,65 @@ export async function getDashboardWidgets(pageId?: string): Promise<any[]> {
   });
 }
 
+/**
+ * #707: create a dashboard page and return its id. Upstream appends an empty page and accepts any
+ * name, a duplicate included. Not idempotent: a retry after a lost response would add a second page,
+ * so the raw call runs once (retries: 0), as the category create does.
+ */
+export async function createDashboardPage(name: string): Promise<string> {
+  observability.incrementToolCall('actual.dashboard_pages.create').catch(() => {});
+  return queueWriteOperation(async () => {
+    const raw = await withConcurrency(() => retry(() => rawCreateDashboardPage(name) as Promise<string | { id?: string }>, { retries: 0, backoffMs: 200, isRetryable: isRetryableError }));
+    return normalizeToId(raw);
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/**
+ * #707: the shared guard of rename, delete and reset. Upstream accepts an unknown id without an
+ * error (a rename of one even creates a ghost page), so the id must be one of the listed pages.
+ * Reads with the raw call inside the caller's write cycle: going through getDashboardPages would
+ * nest a session. Returns the listed pages so delete can also count them.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function requireDashboardPage(pageId: string): Promise<any[]> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pages = await withConcurrency(() => retry(() => rawGetDashboardPages() as Promise<any[]>, { retries: 2, backoffMs: 200 }));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if (!pages.some((p: any) => p.id === pageId)) {
+    throw new NotFoundRefusal('Dashboard page', pageId, 'actual_dashboard_pages_list');
+  }
+  return pages;
+}
+
+export async function renameDashboardPage(pageId: string, name: string): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_pages.rename').catch(() => {});
+  return queueWriteOperation(async () => {
+    await requireDashboardPage(pageId);
+    await withConcurrency(() => retry(() => rawRenameDashboardPage(pageId, name) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/** #707: upstream refuses the last page itself; the typed refusal comes first and says what to do instead. */
+export async function deleteDashboardPage(pageId: string): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_pages.delete').catch(() => {});
+  return queueWriteOperation(async () => {
+    const pages = await requireDashboardPage(pageId);
+    if (pages.length === 1) {
+      throw new ConflictRefusal(`Dashboard page "${pageId}" is the only page and cannot be deleted. Create another page first, or use actual_dashboard_pages_reset to restore its default widgets.`);
+    }
+    await withConcurrency(() => retry(() => rawDeleteDashboardPage(pageId) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
+/** #707: replaces the page's widgets with the app's default ones. There is no undo. */
+export async function resetDashboardPage(pageId: string): Promise<void> {
+  observability.incrementToolCall('actual.dashboard_pages.reset').catch(() => {});
+  return queueWriteOperation(async () => {
+    await requireDashboardPage(pageId);
+    await withConcurrency(() => retry(() => rawResetDashboard(pageId) as Promise<void>, { retries: 0, backoffMs: 200 }));
+  }, { preservesListings: PRESERVES_ALL_ENTITY_LISTINGS });
+}
+
 export async function createTag(tag: { tag: string; color?: string; description?: string }): Promise<string> {
   observability.incrementToolCall('actual.tags.create').catch(() => {});
   return queueWriteOperation(async () => {
@@ -6880,6 +6947,10 @@ export default {
   getTags,
   getDashboardPages,
   getDashboardWidgets,
+  createDashboardPage,
+  renameDashboardPage,
+  deleteDashboardPage,
+  resetDashboardPage,
   createTag,
   updateTag,
   deleteTag,
