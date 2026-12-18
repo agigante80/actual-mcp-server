@@ -227,6 +227,15 @@ let isSessionLive: (sessionId: string) => boolean = () => true;
 const SESSION_ENDED_BEFORE_WRITE =
   'The session ended before this write ran, so it was not applied. Start a new session and retry.';
 
+/**
+ * #909: why a queued write was refused at dispatch because the session's resolved budget is no
+ * longer the one it was issued against. No tool name, so one text fits the compact and legacy
+ * surfaces. Carries no budget name, Sync ID or URL.
+ */
+const BUDGET_CHANGED_BEFORE_WRITE =
+  'The active budget changed after this write was issued and before it ran, so it was not applied. ' +
+  'Check which budget is active and re-issue the write if it is still wanted.';
+
 export function setSessionLivenessCheck(check: (sessionId: string) => boolean): void {
   isSessionLive = check;
 }
@@ -310,6 +319,31 @@ function activeBudgetRefusal(): Error {
 }
 
 function getActiveBudgetConfig(): BudgetConfig {
+  const { budget, restoredForSession } = resolveActiveBudgetInternal();
+  // #189 Phase 1: memoize the restored preference into the session slot so subsequent calls take
+  // the fast path. This is the ONLY side effect of resolution, and it is a lazy write, not a switch.
+  if (restoredForSession) setSessionBudget(restoredForSession, budget, false);
+  return budget;
+}
+
+/**
+ * #909: the budget the current (or the given) request context resolves to, with NO side effect:
+ * no api call, no lock, no load, no setSessionBudget, no preference write. The write queue records
+ * this at enqueue and compares it at dispatch, so a #189 restore (which resolves to the same budget
+ * on both sides) never counts as a change. Throws what getActiveBudgetConfig throws.
+ */
+function resolveActiveBudget(store?: RequestStore): BudgetConfig {
+  if (store && store !== requestContext.getStore()) {
+    return requestContext.run(store, () => resolveActiveBudgetInternal().budget);
+  }
+  return resolveActiveBudgetInternal().budget;
+}
+
+function sameBudget(a: { syncId: string; serverUrl: string }, b: { syncId: string; serverUrl: string }): boolean {
+  return a.syncId === b.syncId && a.serverUrl === b.serverUrl;
+}
+
+function resolveActiveBudgetInternal(): { budget: BudgetConfig; restoredForSession?: string } {
   // _resolveSessionId is declared below; function declarations hoist so this
   // call works at runtime. If we're not in any requestContext.run scope (stdio,
   // startup health checks), sessionId is undefined and we fall back to the
@@ -325,10 +359,10 @@ function getActiveBudgetConfig(): BudgetConfig {
         const selected = requestBudgets().find(entry => entry.syncId === key.syncId &&
           (key.configuredName === undefined || entry.name === key.configuredName));
         if (!selected) throw activeBudgetRefusal();
-        return selected;
+        return { budget: selected };
       }
       const found = budgetRegistry.get(key);
-      if (found) return found;
+      if (found) return { budget: found };
     }
   }
 
@@ -337,9 +371,9 @@ function getActiveBudgetConfig(): BudgetConfig {
     const preferred = pickAllowedPreferredBudget(
       getPreferredBudgetSyncId(store.principal), store.allowedBudgets, selectable,
     );
-    if (preferred) return preferred;
+    if (preferred) return { budget: preferred };
     const configured = selectable.find(isConfiguredBudget);
-    if (config.ACTUAL_BUDGET_SYNC_ID && configured) return configured;
+    if (config.ACTUAL_BUDGET_SYNC_ID && configured) return { budget: configured };
 
     // Count permitted files before removing encrypted or configured rows. Another
     // owner's share must not become the default just because it is the only usable file.
@@ -349,9 +383,9 @@ function getActiveBudgetConfig(): BudgetConfig {
     // Multiple names for one file still describe a single target. Aliases pointing at
     // different servers require an explicit selection even when the Sync ID matches.
     if (permitted.size === 1 && first && permitted.has(first.syncId) &&
-        selectable.every(entry => entry.syncId === first.syncId && entry.serverUrl === first.serverUrl)) return first;
+        selectable.every(entry => entry.syncId === first.syncId && entry.serverUrl === first.serverUrl)) return { budget: first };
     // The default sentinel preserves connection-free listing. The live ACL refuses its use.
-    return getDefaultBudget();
+    return { budget: getDefaultBudget() };
   }
 
   if (sessionId) {
@@ -365,10 +399,7 @@ function getActiveBudgetConfig(): BudgetConfig {
       store?.allowedBudgets,
       [...budgetRegistry.values()],
     );
-    if (restored) {
-      setSessionBudget(sessionId, restored, false);
-      return restored;
-    }
+    if (restored) return { budget: restored, restoredForSession: sessionId };
   }
   // #572: a restricted caller with no selection and no restorable preference starts
   // on its FIRST PERMITTED budget in registry order (the order the operator controls
@@ -383,9 +414,9 @@ function getActiveBudgetConfig(): BudgetConfig {
   const restricting = restrictingAllowList(store?.allowedBudgets);
   if (config.ACTUAL_BUDGET_SYNC_ID && restricting) {
     const permitted = values.find(b => restricting.includes(b.syncId));
-    if (permitted) return permitted;
+    if (permitted) return { budget: permitted };
   }
-  return getDefaultBudget();
+  return { budget: getDefaultBudget() };
 }
 
 /**
@@ -1313,6 +1344,10 @@ interface WriteOperation<T> {
   // the #189 preference restore and `allowedBudgets` for the ACL. The drain re-enters this
   // context per operation so each op resolves ITS OWN budget.
   requestStore?: RequestStore;
+  // #909: the budget this write resolved to when it was issued (syncId and serverUrl, never raw
+  // selection state). `'unresolved'`: resolution threw at enqueue. `undefined`: no session id (CLI
+  // and startup callers have one fixed budget), so no check runs.
+  budgetAtEnqueue?: { syncId: string; serverUrl: string } | 'unresolved';
   // #378: entity listings this operation CANNOT change. Anything not named here is dropped
   // from the drain cache once the operation completes. The default (undefined) therefore
   // invalidates everything, which is the fail-safe direction: forgetting to annotate a new
@@ -1798,6 +1833,31 @@ async function processWriteQueue() {
             rejectEntry(entry, new Error(SESSION_ENDED_BEFORE_WRITE));
             continue;
           }
+          // #909: FIRST budget check, after the liveness check on purpose (teardown releases the
+          // selection, so a budget check first would give an ended session this refusal instead of
+          // SESSION_ENDED_BEFORE_WRITE). It covers the debounce window without loading the new
+          // budget. A refusal here is outside the try, so it never reaches the pool-drop
+          // classification; _shouldDropPoolOnError is false for a typed refusal anyway
+          // (retry.ts isRetryableError excludes isPreflightRefusal), so the pool connection is kept
+          // and the batch-end api.sync() still runs. budgetChangedSinceEnqueue never throws.
+          // ConflictRefusal, not #563's plain Error: here the caller's own pipelined requests
+          // conflict, and a typed refusal is excluded from pool drop by type. This is write
+          // integrity, NOT the ACL boundary: switchBudget already enforces the allow-list.
+          // Known gap: a switch A to B to A inside the window is undetected and the write lands on
+          // A as issued. Switch locking: every budget-changing switchBudget branch commits AFTER its
+          // api lock is released (the fast path at withApiLock, the slow path through
+          // connectionPool.shutdownConnection), so a check inside the drain cannot rely on the lock
+          // to hold a switch off. Outside the _skipApiInitForTests fast path (which takes no lock at
+          // all), only switchBudget's no-op branch commits lock-free.
+          // Out of scope: the single-write path withActualApiWrite resolves the budget under the api
+          // lock with no debounce window. It is safe only because its lock acquisition carries an
+          // affinity hint while switchBudget's acquisitions are unhinted, which makes them barriers
+          // (apiLock.ts). A later hint on the switch would reopen the race there.
+          if (budgetChangedSinceEnqueue(entry)) {
+            logger.warn('[WRITE QUEUE] Write refused: the session budget changed after it was issued (#909)');
+            rejectEntry(entry, new ConflictRefusal(BUDGET_CHANGED_BEFORE_WRITE));
+            continue;
+          }
           // #908 review: the loaded budget just before this operation runs. An operation that
           // re-points the connection itself (a budget import closes the open file without a sync)
           // displaces every write held so far, which the trailing sync then never covers.
@@ -1866,6 +1926,12 @@ async function processWriteQueue() {
               // The error matches no pool-drop pattern, so the catch below only logs and rejects it.
               if (entry.sessionId && !isSessionLive(entry.sessionId)) {
                 throw new Error(SESSION_ENDED_BEFORE_WRITE);
+              }
+              // #909: authoritative check, after the load, with nothing awaited before runAbandonable.
+              // A switch can commit while this op waits on the load above (the lock-free no-op
+              // branch of switchBudget does not queue behind the drain). Accepted: one wasted load.
+              if (budgetChangedSinceEnqueue(entry)) {
+                throw new ConflictRefusal(BUDGET_CHANGED_BEFORE_WRITE);
               }
               // #407: an operation may carry its OWN bound. Only a budget import does today, and
               // it needs one: the import is legitimately long, and bounding it at the general
@@ -2078,6 +2144,25 @@ async function processWriteQueue() {
   }
 }
 
+/**
+ * #909: has the budget this entry resolves to NOW changed since it was issued? Pure (no load, no
+ * lock). A throw while resolving counts as a change when the enqueue-time budget was concrete;
+ * with 'unresolved' it does not (the drain precondition raises its own refusal from that state),
+ * so nothing from the resolver can escape into the batch-level catch.
+ */
+function budgetChangedSinceEnqueue(entry: WriteOperation<any>): boolean {
+  const before = entry.budgetAtEnqueue;
+  if (before === undefined) return false;
+  let now: BudgetConfig;
+  try {
+    now = resolveActiveBudget(entry.requestStore ?? {});
+  } catch {
+    return before !== 'unresolved';
+  }
+  // 'unresolved' at enqueue and resolvable now: a pipelined switch moved the target.
+  return before === 'unresolved' || !sameBudget(before, now);
+}
+
 function queueWriteOperation<T>(
   operation: () => Promise<T>,
   options?: { preservesListings?: readonly DrainListingKind[]; timeoutMs?: number },
@@ -2094,12 +2179,26 @@ function queueWriteOperation<T>(
   // and #390 additionally re-enters the captured store per op. Without capturing, the pool-branch
   // decision in processWriteQueue would always miss. See #158.
   const sessionId = _resolveSessionId();
+  // #909: record the RESOLVED budget with the pure resolver, for restricted and unrestricted callers
+  // alike (never getActiveBudgetConfig, which memoizes a #189 restore). Comparing the resolved
+  // budget, not raw sessionBudgetState, is what makes a restore not count as a switch and what
+  // catches a redirect through the principal-wide preference in discovery mode.
+  let budgetAtEnqueue: WriteOperation<T>['budgetAtEnqueue'];
+  if (sessionId) {
+    try {
+      const resolved = resolveActiveBudget();
+      budgetAtEnqueue = { syncId: resolved.syncId, serverUrl: resolved.serverUrl };
+    } catch {
+      budgetAtEnqueue = 'unresolved';
+    }
+  }
   return new Promise((resolve, reject) => {
     const entry: WriteOperation<T> = {
       operation,
       resolve,
       reject,
       sessionId,
+      budgetAtEnqueue,
       requestStore: requestContext.getStore(),
       preservesListings: options?.preservesListings,
       timeoutMs: options?.timeoutMs,

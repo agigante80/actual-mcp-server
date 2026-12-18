@@ -1,0 +1,59 @@
+# 0011. A queued write records its resolved budget at enqueue and is refused at dispatch if that budget changed
+
+- Status: accepted
+- Date: 2026-12-18
+
+## Context
+
+`queueWriteOperation` in `src/lib/actual-adapter.ts` captures the session id and request store when a write is issued, but the budget the write runs against is resolved later, inside the drain, from the session's selection as it is at that moment. `switchBudget` commits a new selection and does not wait for the session's queued writes. The drain starts up to `WRITE_SESSION_DELAY_MS` (100 ms) after the enqueue, so a client that sends a write and then `budgets_switch` before the write's reply arrives gets the write applied to the budget it switched to. The ACL check at enqueue also ran against the old budget. Reproduced at 6c73dce2 with a stubbed api: the write ran with `loaded === 'budget-B'`. Needs a client that pipelines requests on one session; a client that waits for each reply never hits it.
+
+## Options considered
+
+### A. Document that requests on one session must not be pipelined across a switch
+
+- Pros: no code.
+- Cons: the write still lands in the wrong budget, silently.
+
+### B. Record the resolved budget at enqueue and refuse the write at dispatch if it changed (chosen)
+
+- Pros: never writes to a budget the caller did not have selected; small, local change; the caller is told and can re-issue.
+- Cons: the write is refused rather than applied.
+
+### C. Make the drain load the enqueue-time budget for that entry
+
+- Pros: the write is applied as issued.
+- Cons: loads a budget the session no longer has selected, against the per-session invariant every other path keeps (#390 class), and moves the singleton under concurrent sessions.
+
+## Decision
+
+Option B. The maintainer accepted it on 2026-12-18 ("Follow suggestions").
+
+- The comparison is on the RESOLVED budget (`syncId` and `serverUrl`), never on raw `sessionBudgetState`. The raw map would refuse a write after the #189 preference restore (a lazy memoization, not a switch) and would miss a redirect through the principal-wide discovery preference that `switchBudget` writes.
+- `getActiveBudgetConfig` is split: a side-effect-free `resolveActiveBudget()` (no api call, no lock, no load, no `setSessionBudget`, no preference write, optional explicit request store) and `getActiveBudgetConfig`, which calls it and only adds the #189 memoization.
+- `queueWriteOperation` records `budgetAtEnqueue` from the pure resolver when a session id is set (`'unresolved'` if resolution throws, `undefined` with no session id, in which case no check runs).
+- `processWriteQueue` checks twice, both after the #563 liveness check so an ended session still reports `SESSION_ENDED_BEFORE_WRITE`: once directly after it (covers the debounce window without loading the new budget) and once after `ensureLoadedBudgetMatchesSession()` with nothing awaited before the operation (a switch can commit while the op waits). A mismatch rejects only that entry with `ConflictRefusal` and the fixed text `The active budget changed after this write was issued and before it ran, so it was not applied. Check which budget is active and re-issue the write if it is still wanted.` The first check's resolution is wrapped, so nothing from the resolver reaches the batch-level catch. An `'unresolved'` entry is a mismatch when the target now resolves, and otherwise is left to the drain precondition's own refusal.
+- The refusal is a typed refusal, so `isRetryableError` excludes it and the pool connection is kept; the batch-end `api.sync()` still runs.
+
+## Consequences
+
+- A pipelined write followed by a switch is refused instead of landing in the new budget. The caller can check which budget is active and re-issue.
+- This is write integrity, not the ACL boundary: `switchBudget` already enforces the allow-list and the check only refuses, never widens.
+- A switch A to B to A inside the window is undetected, and the write lands on A as issued.
+- A batch whose first entry has no pool entry runs its init-time budget load (for the last enqueuer's context) before any per-entry check, so the first check avoids a load only on the pooled branch. The authoritative check still refuses the write.
+- Every budget-changing `switchBudget` branch commits after its api lock is released, and the `_skipApiInitForTests` fast path takes no lock at all; outside that path only the no-op branch (already on the target budget) commits lock-free. The checks therefore cannot rely on the drain's lock to hold a switch off.
+- The single-write path `withActualApiWrite` is out of scope: it resolves the budget under the api lock with no debounce window, and stays safe only because its lock acquisition carries an affinity hint while `switchBudget`'s acquisitions are unhinted barriers. A later hint on the switch would reopen the race there.
+
+## Sources
+
+- `src/lib/actual-adapter.ts` (`queueWriteOperation`, `processWriteQueue`, `getActiveBudgetConfig`, `switchBudget`, at 6c73dce2)
+- `src/lib/retry.ts` (`isRetryableError`), `src/lib/apiLock.ts`
+- https://github.com/agigante80/actual-mcp-server/issues/909
+- https://github.com/agigante80/actual-mcp-server/issues/563
+- https://github.com/agigante80/actual-mcp-server/issues/189
+
+All checked 2026-12-18.
+
+## Revisit when
+
+- A client needs the write applied as issued rather than refused: then weigh option C again, with a per-entry budget load that keeps the per-session invariant.
+- `switchBudget` gains an affinity hint on its lock acquisition: then `withActualApiWrite` needs the same check.

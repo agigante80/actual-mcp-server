@@ -40,6 +40,7 @@ Every page under `docs/` is listed here, grouped by what you came to do. `npm ru
 - [architecture/0008-listings-omit-raw-synced-data-run-query-returns-it-by-name.md](architecture/0008-listings-omit-raw-synced-data-run-query-returns-it-by-name.md): ADR 0008, transaction listings leave out `raw_synced_data`, and `run_query` returns it by name (#888).
 - [architecture/0009-ci-cd-keeps-github-token-for-ghcr-with-least-privilege-scopes.md](architecture/0009-ci-cd-keeps-github-token-for-ghcr-with-least-privilege-scopes.md): ADR 0009, `ci-cd.yml` keeps `GITHUB_TOKEN` for GHCR with least-privilege scopes (#864).
 - [architecture/0010-queued-write-replies-wait-for-the-server-sync-and-warn-when-it-fails.md](architecture/0010-queued-write-replies-wait-for-the-server-sync-and-warn-when-it-fails.md): ADR 0010, queued write replies wait for the server sync and carry a warning when it fails (#908).
+- [architecture/0011-queued-write-is-refused-when-its-resolved-budget-changed-before-dispatch.md](architecture/0011-queued-write-is-refused-when-its-resolved-budget-changed-before-dispatch.md): ADR 0011, a queued write is refused when the session's resolved budget changed between enqueue and dispatch (#909).
 - [explanation/security-and-privacy.md](explanation/security-and-privacy.md): auth model, threat model and hardening.
 - [explanation/compact-tool-surface.md](explanation/compact-tool-surface.md): the 15-tool compact surface: decision record, naming rules and the mapping of every legacy tool.
 
