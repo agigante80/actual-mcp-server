@@ -46,6 +46,10 @@ Option B. The maintainer accepted it on 2026-12-18 ("Follow suggestions").
 - `importBudget` does not depend on the active budget, so it passes `budgetIndependent: true` and is never pinned or refused by a switch.
 - An enqueue-time budget of `'unresolved'` (no default budget configured and no selection) is covered by a test in its own process, `write_queue_budget_switch_no_default.test.js`, because config loads at import.
 - A session whose budget comes from the saved per-caller preference is also refused when a sibling session of the same caller switches before the write runs (the preference is principal-wide, ADR step 2).
+- The wait for a pending switch is bounded from the write's issue time by `ACTUAL_OP_TIMEOUT_MS` (disabled at 0 or less) and fails with the same "not dispatched" error as a queue stall; once it expired the continuation cannot enqueue the write, so it never runs after a late settle. The ACL for such a write is enforced after the switch settles, against the budget the session is then on, still before queue insertion.
+- The authoritative check also refuses when the budget file actually loaded is not the pinned one (a drain's loader can select B after a sibling moved the shared preference while another sibling restores A through the lock-free switch branch; the selection then matches the pin but the loaded file does not). It applies to a concrete pin only.
+- A write behind a switch to B that failed still runs on B if a separate, successful switch to B commits before dispatch: the write follows the session's resolved budget at dispatch, not the specific switch it waited for. Accepted.
+- The rule is "refused when its resolved budget differs at a check": A to B and back to A before dispatch runs on A, and switching to the already selected budget refuses nothing. `actual_budgets_import` is excluded (it creates a new budget; it neither waits for a pending switch nor is refused).
 
 ## Sources
 
