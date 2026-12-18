@@ -54,11 +54,14 @@ api.downloadBudget = async (id) => {
   if (gate && gate.budget === id) {
     gate.started();
     await gate.released;
+    if (gate.fail) throw new Error('download failed');
   }
   loaded = id;
 };
 api.getBudgetMonths = async () => { if (!loaded) throw { type: 'APIError', message: 'No budget file is open' }; return ['2026-01']; };
 api.getAccounts = async () => [{ id: ACC, name: 'x' }];
+let imports = 0;
+api.importBudget = async () => { imports++; return { id: 'imported-id' }; };
 api.addTransactions = async () => { writes.push(loaded); return 'ok'; };
 
 const adapter = (await import('../../dist/src/lib/actual-adapter.js')).default;
@@ -245,7 +248,7 @@ for (const [label, allowed] of [['restricted', ['budget-A', 'budget-B']], ['unre
   check(JSON.stringify(writes) === JSON.stringify(['budget-A']), `${label}: it landed on budget-A (got ${JSON.stringify(writes)})`);
 }
 
-describe('(10) explicit switch from an unresolved selection (the default budget)');
+describe('(10) explicit switch from a session on the default budget (resolves to budget-D, a concrete budget)');
 {
   const s10 = store('s10');
   reset();
@@ -254,6 +257,78 @@ describe('(10) explicit switch from an unresolved selection (the default budget)
   const [wr] = await Promise.all([w, sw]);
   check(refused(wr), `the write is refused with the fixed text (got ${wr.ok ? 'resolved' : wr.e && wr.e.message})`);
   check(writes.length === 0, 'the stub recorded no write');
+}
+
+describe('(13) a write issued AFTER a switch whose load is still in flight lands on the new budget (fast path)');
+{
+  const s13 = store('s13');
+  await poolEntry('s13', 'budget-A');
+  await inCtx(s13, () => adapter.switchBudget('alpha'));
+  reset();
+  let started; const startedP = new Promise((r) => { started = r; });
+  let release; const released = new Promise((r) => { release = r; });
+  gate = { budget: 'budget-B', started, released };
+  const sw = settle(inCtx(s13, () => adapter.switchBudget('beta')));
+  await withDeadline(startedP, 5000, 'the switch reached its held download');
+  const w = settle(write(s13));
+  // Hold the download past the 100 ms drain debounce, so the drain would reach this write while
+  // the switch is still in flight if the write did not wait for it.
+  setTimeout(release, 400);
+  const [swr, wr] = await withDeadline(Promise.all([sw, w]), 5000, 'switch and write settled');
+  check(swr.ok, 'the switch resolved');
+  check(wr.ok, `the write resolves (got ${wr.ok ? 'ok' : wr.e && wr.e.message})`);
+  check(JSON.stringify(writes) === JSON.stringify(['budget-B']), `it landed on budget-B, the budget the client chose (got ${JSON.stringify(writes)})`);
+}
+
+describe('(13b) the same on the slow path (no pool entry yet, so the switch releases and re-opens)');
+{
+  const s13b = store('s13b');
+  await inCtx(s13b, () => adapter.switchBudget('alpha'));
+  await connectionPool.shutdownConnection('s13b');
+  reset();
+  const sw = settle(inCtx(s13b, () => adapter.switchBudget('beta')));
+  const w = settle(write(s13b));
+  const [swr, wr] = await withDeadline(Promise.all([sw, w]), 5000, 'switch and write settled');
+  check(swr.ok, `the switch resolved (got ${swr.ok ? 'ok' : swr.e && swr.e.message})`);
+  check(wr.ok, `the write resolves (got ${wr.ok ? 'ok' : wr.e && wr.e.message})`);
+  check(JSON.stringify(writes) === JSON.stringify(['budget-B']), `it landed on budget-B (got ${JSON.stringify(writes)})`);
+}
+
+describe('(14) the switch fails after the write was issued: the write is refused, never run on the target');
+{
+  const s14 = store('s14');
+  await poolEntry('s14', 'budget-A');
+  await inCtx(s14, () => adapter.switchBudget('alpha'));
+  reset();
+  let started; const startedP = new Promise((r) => { started = r; });
+  let release; const released = new Promise((r) => { release = r; });
+  gate = { budget: 'budget-B', started, released, fail: true };
+  const sw = settle(inCtx(s14, () => adapter.switchBudget('beta')));
+  await withDeadline(startedP, 5000, 'the switch reached its held download');
+  const w = settle(write(s14));
+  release();
+  const [swr, wr] = await withDeadline(Promise.all([sw, w]), 5000, 'switch and write settled');
+  check(!swr.ok, 'the switch failed');
+  check(refused(wr), `the write is refused with the fixed text (got ${wr.ok ? 'resolved' : wr.e && wr.e.message})`);
+  check(writes.length === 0, `nothing was written (got ${JSON.stringify(writes)})`);
+  // The failed target must not stick: a later write on the same session runs on the old budget.
+  reset();
+  const later = await settle(write(s14));
+  check(later.ok && JSON.stringify(writes) === JSON.stringify(['budget-A']), `a later write runs on budget-A (got ${JSON.stringify(writes)})`);
+}
+
+describe('(15) importBudget does not depend on the active budget: a pipelined switch does not refuse it');
+{
+  const s15 = store('s15');
+  await inCtx(s15, () => adapter.switchBudget('alpha'));
+  reset();
+  imports = 0;
+  const imp = settle(inCtx(s15, () => adapter.importBudget(new Uint8Array([1]))));
+  const sw = settle(inCtx(s15, () => adapter.switchBudget('beta')));
+  const [ir, swr] = await withDeadline(Promise.all([imp, sw]), 5000, 'import and switch settled');
+  check(swr.ok, 'the switch resolved');
+  check(ir.ok, `the import resolves (got ${ir.ok ? 'ok' : ir.e && ir.e.message})`);
+  check(imports === 1, `upstream importBudget ran once (got ${imports})`);
 }
 
 describe('(10b) a stdio-shaped session with no pool entry');
