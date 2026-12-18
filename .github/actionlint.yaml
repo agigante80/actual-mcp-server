@@ -1,0 +1,9 @@
+# #869: actionlint 1.7.12 (the latest release) bundles metadata for
+# actions/create-github-app-token@v3 that predates its `client-id` input, so it
+# rejects the input the action documents and demands the deprecated app-id.
+# Scoped to this one message in this one file; drop it when actionlint catches up.
+paths:
+  .github/workflows/dependency-update.yml:
+    ignore:
+      - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
+      - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
