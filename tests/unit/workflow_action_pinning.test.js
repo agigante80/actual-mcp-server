@@ -14,7 +14,7 @@
 import { readFileSync, readdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { parseDocument } from 'yaml';
+import { parseDocument, isAlias } from 'yaml';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOW_DIR = join(ROOT, '.github', 'workflows');
@@ -33,6 +33,12 @@ function message(file, job, step, ref) {
   return `${file} ${where}: uses ${ref} is not pinned to a 40-character lowercase SHA with a version comment`;
 }
 
+// A `uses: *x` or `- *step` alias is resolved to its anchored node, so an alias cannot
+// hide an unpinned reference; the anchored scalar keeps its own trailing comment.
+function deref(node, doc) {
+  return isAlias(node) ? node.resolve(doc) : node;
+}
+
 function checkUses(node, file, job, step, result) {
   if (!node || typeof node.value !== 'string') return;
   const ref = node.value;
@@ -46,20 +52,22 @@ function checkUses(node, file, job, step, result) {
 
 export function scanWorkflow(yamlText, file) {
   const result = { findings: [], checked: 0 };
-  const jobs = parseDocument(yamlText).get('jobs', true);
+  const doc = parseDocument(yamlText);
+  const jobs = deref(doc.get('jobs', true), doc);
   if (!jobs || !jobs.items) return result;
   for (const pair of jobs.items) {
     const jobId = String(pair.key && pair.key.value);
-    const job = pair.value;
+    const job = deref(pair.value, doc);
     if (!job || typeof job.get !== 'function') continue;
-    checkUses(job.get('uses', true), file, jobId, null, result);
-    const steps = job.get('steps', true);
+    checkUses(deref(job.get('uses', true), doc), file, jobId, null, result);
+    const steps = deref(job.get('steps', true), doc);
     if (!steps || !steps.items) continue;
-    steps.items.forEach((step, index) => {
+    steps.items.forEach((rawStep, index) => {
+      const step = deref(rawStep, doc);
       if (!step || typeof step.get !== 'function') return;
       const name = step.get('name');
       const label = typeof name === 'string' && name !== '' ? name : `#${index + 1}`;
-      checkUses(step.get('uses', true), file, jobId, label, result);
+      checkUses(deref(step.get('uses', true), doc), file, jobId, label, result);
     });
   }
   return result;
@@ -136,6 +144,15 @@ if (isMain) {
     `x.yml job release step #3: uses softprops/action-gh-release@v3 ${tail}`);
   expectOne('actions-rs is not exempt', stepWf('build', '      - name: s\n        uses: actions-rs/toolchain@v1\n'),
     `x.yml job build step s: uses actions-rs/toolchain@v1 ${tail}`);
+
+  // YAML aliases (CodeRabbit on PR 916): `uses: *x` must be checked against the anchored scalar.
+  const aliasWf = (anchorValue, stepYaml) => `env:\n  A: &act ${anchorValue}\n` + stepWf('build', stepYaml);
+  expectOne('aliased tag reference', aliasWf('docker/login-action@v4', '      - name: s\n        uses: *act\n'),
+    `x.yml job build step s: uses docker/login-action@v4 ${tail}`);
+  check('aliased pinned reference keeps its comment and passes',
+    findUnpinned(aliasWf(`docker/login-action@${SHA} # v4.8.0`, '      - name: s\n        uses: *act\n'), 'x.yml').length === 0);
+  expectOne('aliased whole step', 'x-step: &st\n  name: s\n  uses: docker/login-action@v4\n' +
+    stepWf('build', '      - *st\n'), `x.yml job build step s: uses docker/login-action@v4 ${tail}`);
 
   // Trivy version input
   const trivy = (withBlock) => stepWf('security-scan',
