@@ -236,6 +236,16 @@ const BUDGET_CHANGED_BEFORE_WRITE =
   'The active budget changed after this write was issued and before it ran, so it was not applied. ' +
   'Check which budget is active and re-issue the write if it is still wanted.';
 
+/**
+ * #909 (M1): the budget a session's in-flight switchBudget is moving it to. Set by switchBudget
+ * before its first await and cleared in its finally, so a failed switch leaves nothing behind.
+ * `settled` resolves (never rejects) when that switch is over. A write issued while a switch is in
+ * flight waits for it OUTSIDE any lock (queueWriteOperation holds none, and the switch may be
+ * waiting for the api lock, so waiting inside the drain would deadlock) and is then pinned to the
+ * target: it runs when the switch committed, and is refused at dispatch when the switch failed.
+ */
+const pendingSwitches = new Map<string, { target: { syncId: string; serverUrl: string }; settled: Promise<void> }>();
+
 export function setSessionLivenessCheck(check: (sessionId: string) => boolean): void {
   isSessionLive = check;
 }
@@ -2165,12 +2175,26 @@ function budgetChangedSinceEnqueue(entry: WriteOperation<any>): boolean {
 
 function queueWriteOperation<T>(
   operation: () => Promise<T>,
-  options?: { preservesListings?: readonly DrainListingKind[]; timeoutMs?: number },
+  options?: { preservesListings?: readonly DrainListingKind[]; timeoutMs?: number; budgetIndependent?: boolean },
 ): Promise<T> {
   // ACL enforcement at the write-queue entry (#156). Failing here means the
   // op is never enqueued and no upstream resource is touched.
   _enforceBudgetAcl();
 
+  // #909 (M1): a switch of this session that is still in flight decides which budget this write
+  // was issued against. Wait for it here, holding no lock, then enqueue pinned to its target.
+  const pending = !options?.budgetIndependent ? pendingSwitches.get(_resolveSessionId() ?? '') : undefined;
+  if (pending) {
+    return pending.settled.then(() => enqueueWrite(operation, options, pending.target));
+  }
+  return enqueueWrite(operation, options);
+}
+
+function enqueueWrite<T>(
+  operation: () => Promise<T>,
+  options?: { preservesListings?: readonly DrainListingKind[]; timeoutMs?: number; budgetIndependent?: boolean },
+  pendingTarget?: { syncId: string; serverUrl: string },
+): Promise<T> {
   // Capture sessionId from AsyncLocalStorage at enqueue time. The setTimeout
   // below does NOT strip the ALS frame (that claim was here for a long time and is false:
   // ALS propagates through timers). What it does is inherit the context of whichever session
@@ -2183,8 +2207,14 @@ function queueWriteOperation<T>(
   // alike (never getActiveBudgetConfig, which memoizes a #189 restore). Comparing the resolved
   // budget, not raw sessionBudgetState, is what makes a restore not count as a switch and what
   // catches a redirect through the principal-wide preference in discovery mode.
+  // L1: an operation that does not depend on the active budget (importBudget) is never pinned.
+  // M1: a write issued behind an in-flight switch is pinned to that switch's target instead.
   let budgetAtEnqueue: WriteOperation<T>['budgetAtEnqueue'];
-  if (sessionId) {
+  if (sessionId && options?.budgetIndependent) {
+    budgetAtEnqueue = undefined;
+  } else if (sessionId && pendingTarget) {
+    budgetAtEnqueue = pendingTarget;
+  } else if (sessionId) {
     try {
       const resolved = resolveActiveBudget();
       budgetAtEnqueue = { syncId: resolved.syncId, serverUrl: resolved.serverUrl };
@@ -5926,7 +5956,10 @@ export async function getBudgets(): Promise<unknown[]> {
  *     the stale pool entry would serve the new request against the old
  *     upstream.
  */
-export async function switchBudget(name: string): Promise<{ name: string; syncId: string; serverUrl: string }> {
+async function switchBudgetInner(
+  name: string,
+  markPending: (target: BudgetConfig) => void,
+): Promise<{ name: string; syncId: string; serverUrl: string }> {
   const store = requestContext.getStore();
   const sessionId = store?.sessionId;
   const allowedBudgets = store?.allowedBudgets;
@@ -6042,6 +6075,9 @@ export async function switchBudget(name: string): Promise<{ name: string; syncId
       throw notFound();
     }
   }
+
+  // #909 (M1): from here the switch is under way. Mark it before the first await below.
+  markPending(found);
 
   // #189 Phase 1: the principal's chosen budget is persisted at each commit
   // point below (paired with the sessionBudgetState write), NOT here, so a
@@ -6175,6 +6211,26 @@ export async function switchBudget(name: string): Promise<{ name: string; syncId
     `[ADAPTER] Active budget switched for session ${sessionId} to: "${budgetLogName(found)}" (${found.syncId}) on ${logSafeOrigin(found.serverUrl)}`,
   );
   return { name: found.name, syncId: found.syncId, serverUrl: shownServerUrl };
+}
+
+/** See switchBudgetInner. #909 (M1): publishes the in-flight target for the write queue. */
+export async function switchBudget(name: string): Promise<{ name: string; syncId: string; serverUrl: string }> {
+  const sessionId = requestContext.getStore()?.sessionId;
+  let settle!: () => void;
+  const mine = {
+    target: undefined as unknown as { syncId: string; serverUrl: string },
+    settled: new Promise<void>((resolve) => { settle = resolve; }),
+  };
+  try {
+    return await switchBudgetInner(name, (found) => {
+      if (!sessionId) return;
+      mine.target = { syncId: found.syncId, serverUrl: found.serverUrl };
+      pendingSwitches.set(sessionId, mine);
+    });
+  } finally {
+    if (sessionId && pendingSwitches.get(sessionId) === mine) pendingSwitches.delete(sessionId);
+    settle();
+  }
 }
 
 /**
@@ -6834,7 +6890,7 @@ export async function importBudget(
       return started;
     });
     return imported;
-  }, { timeoutMs: config.ACTUAL_IMPORT_TIMEOUT_MS });
+  }, { timeoutMs: config.ACTUAL_IMPORT_TIMEOUT_MS, budgetIndependent: true });
 
   // #349: an import CHANGES WHICH BUDGET IS LOADED, so the pool's record of it
   // must stop naming the old one.
