@@ -38,6 +38,7 @@ Every page under `docs/` is listed here, grouped by what you came to do. `npm ru
 - [architecture/0006-updater-split-by-trust.md](architecture/0006-updater-split-by-trust.md): ADR 0006, the automatic updater runs third-party code and holds its App token in two different jobs
 - [architecture/0007-npm-publish-job-installs-without-scripts-or-cache.md](architecture/0007-npm-publish-job-installs-without-scripts-or-cache.md): ADR 0007, the npm publish job installs without install scripts and restores no package cache (#893).
 - [architecture/0008-listings-omit-raw-synced-data-run-query-returns-it-by-name.md](architecture/0008-listings-omit-raw-synced-data-run-query-returns-it-by-name.md): ADR 0008, transaction listings leave out `raw_synced_data`, and `run_query` returns it by name (#888).
+- [architecture/0009-ci-cd-keeps-github-token-for-ghcr-with-least-privilege-scopes.md](architecture/0009-ci-cd-keeps-github-token-for-ghcr-with-least-privilege-scopes.md): ADR 0009, `ci-cd.yml` keeps `GITHUB_TOKEN` for GHCR with least-privilege scopes (#864).
 - [explanation/security-and-privacy.md](explanation/security-and-privacy.md): auth model, threat model and hardening.
 - [explanation/compact-tool-surface.md](explanation/compact-tool-surface.md): the 15-tool compact surface: decision record, naming rules and the mapping of every legacy tool.
 
