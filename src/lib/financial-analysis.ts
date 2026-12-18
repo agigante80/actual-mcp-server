@@ -553,7 +553,10 @@ export type RecurringInput = {
   includeInactive: boolean;
 };
 
-function paymentEvents(snapshot: FinancialAnalysisSnapshot, input: RecurringInput, maps: Maps): PaymentEvent[] {
+// #907: what paymentEvents left out because the account is off budget and accountIds did not name it.
+type OffBudgetExclusions = { transactionCount: number; accounts: Map<string, { id: string; name: string }> };
+
+function paymentEvents(snapshot: FinancialAnalysisSnapshot, input: RecurringInput, maps: Maps, excluded: OffBudgetExclusions): PaymentEvent[] {
   const selected = input.accountIds ? new Set(input.accountIds) : null;
   const events: PaymentEvent[] = [];
 
@@ -580,6 +583,20 @@ function paymentEvents(snapshot: FinancialAnalysisSnapshot, input: RecurringInpu
     }
 
     if (amount <= 0 || !payeeId) continue;
+    // #907 (aligns with #881/#882): off-budget accounts are tracking accounts, so their outflows are
+    // not bills. Left out unless accountIds names the account. Judged after every other skip, so a row
+    // another rule drops is never reported here, and before series detection, so a lone or stopped
+    // off-budget outflow is still listed. One count per parent transaction.
+    if (!selected) {
+      const account = maps.accounts.get(transaction.account);
+      if (bool(account?.offbudget)) {
+        excluded.transactionCount += 1;
+        if (!excluded.accounts.has(transaction.account)) {
+          excluded.accounts.set(transaction.account, { id: transaction.account, name: account?.name ?? transaction.account });
+        }
+        continue;
+      }
+    }
     events.push({ id: transaction.id, date: transaction.date, amount, payeeId, accountId: transaction.account });
   }
 
@@ -730,7 +747,8 @@ function inactiveAt(endDate: string, expectedNextDate: string | undefined, frequ
 export function summarizeRecurringExpenses(snapshot: FinancialAnalysisSnapshot, input: RecurringInput) {
   const maps = buildMaps(snapshot);
   const byPayeeAccount = new Map<string, PaymentEvent[]>();
-  for (const event of paymentEvents(snapshot, input, maps)) {
+  const excluded: OffBudgetExclusions = { transactionCount: 0, accounts: new Map() };
+  for (const event of paymentEvents(snapshot, input, maps, excluded)) {
     const key = `${event.payeeId}:${event.accountId}`;
     const values = byPayeeAccount.get(key) ?? [];
     values.push(event);
@@ -791,11 +809,15 @@ export function summarizeRecurringExpenses(snapshot: FinancialAnalysisSnapshot, 
     }];
   }).sort((a, b) => a.payeeName.localeCompare(b.payeeName) || b.latestAmount - a.latestAmount);
 
-  return {
+  const result = {
     dateRange: { startDate: input.startDate, endDate: input.endDate },
     series,
     totalAnnualizedRecurringExpenses: series
       .filter(item => item.active)
       .reduce((total, item) => total + item.annualizedAmount, 0),
   };
+  if (excluded.transactionCount === 0) return result;
+  // Present only when something was left out, so the caller can name those accounts next call.
+  const accounts = [...excluded.accounts.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return { ...result, excludedOffBudget: { transactionCount: excluded.transactionCount, accounts } };
 }

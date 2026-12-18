@@ -279,7 +279,9 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // compact 44410 to 45567, all 174716 to 179537; counts legacy 91, compact 15, all 106.
 // #708 (five widget and layout tools, nine actions on manage_dashboards) grows them again: legacy 133971 to 141977,
 // compact 45567 to 47312, all 179537 to 189288; counts legacy 96, compact 15, all 111.
-const DEFAULT_BYTES = { legacy: 141977, compact: 47312, all: 189288 };
+// #907 (recurring leaves off-budget accounts out): legacy 141977 to 142083 (one sentence), compact 47312 to 47291
+// (the off-budget clause lost "Except in recurring,"), all 189288 to 189373; counts unchanged.
+const DEFAULT_BYTES = { legacy: 142083, compact: 47291, all: 189373 };
 const DEFAULT_COUNT = { legacy: 96, compact: 15, all: 111 };
 const LIST_ENTITIES_DEFAULT_BYTES = 4072;
 

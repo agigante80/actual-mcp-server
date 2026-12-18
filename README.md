@@ -211,12 +211,12 @@ How large the `tools/list` response is for each choice, so you can pick for a sm
 <!-- Generated from scripts/docs/tools-list-sizes.json by `npm run docs:gen`. Do not edit. -->
 | Configuration | Tools | `tools/list` bytes | KiB |
 |---------------|-------|--------------------|-----|
-| Compact surface (default) | 15 | 47312 | 46.2 |
+| Compact surface (default) | 15 | 47291 | 46.2 |
 | Compact, `MCP_TOOLSETS=chat` | 6 | 14774 | 14.4 |
-| Compact, `MCP_READ_ONLY=true` | 6 | 18754 | 18.3 |
-| `MCP_TOOL_SURFACE=legacy` | 96 | 141977 | 138.6 |
+| Compact, `MCP_READ_ONLY=true` | 6 | 18733 | 18.3 |
+| `MCP_TOOL_SURFACE=legacy` | 96 | 142083 | 138.8 |
 | Legacy, `MCP_TOOLSETS=chat` | 16 | 29999 | 29.3 |
-| Legacy, `MCP_READ_ONLY=true` | 39 | 48664 | 47.5 |
+| Legacy, `MCP_READ_ONLY=true` | 39 | 48770 | 47.6 |
 
 Measured offline, as the server builds the list (the bytes of the `tools/list` result, not an estimate); reproduce with `node scripts/measure-tools-list-size.mjs`.
 <!-- END GENERATED: capabilities-sizes -->

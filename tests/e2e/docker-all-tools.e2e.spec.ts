@@ -2303,6 +2303,34 @@ payee: payee.id,
     })).rejects.toThrow(new RegExp(acct.id));
   });
 
+  // #907: recurring follows the #881 rule. A fresh account holds three monthly -2500 outflows to a
+  // fresh payee and is then made off budget (cleanup runs through the same fixtures as the #881 row).
+  // Without account ids the payee is absent and the account is named in excludedOffBudget (no exact
+  // count: other tests' rows share the budget); naming the account reports the series and nothing left out.
+  type RecurringOut = {
+    series: Array<{ payeeName: string; frequency: string; latestAmount: number }>;
+    excludedOffBudget?: { transactionCount: number; accounts: { id: string; name: string }[] };
+  };
+  const unwrapRecurring = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as RecurringOut;
+
+  test('summarize_transactions recurring - leaves off-budget accounts out unless account_ids names them (#907)', async ({ mcp, makeAccount, makePayee, makeTransaction }) => {
+    const acct = await makeAccount();
+    const payee = await makePayee();
+    for (const date of ['2025-06-15', '2025-07-15', '2025-08-15']) {
+      await makeTransaction({ account: acct, amount: -2500, date, payee: payee.id });
+    }
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: acct.id, offbudget: true });
+    const args = { report: 'recurring', start_date: '2025-01-01', end_date: '2025-08-31', min_occurrences: 3, include_inactive: true };
+    const unnamed = unwrapRecurring(await mcp.call('summarize_transactions', args));
+    expect(unnamed.series.map(s => s.payeeName)).not.toContain(payee.name);
+    expect(unnamed.excludedOffBudget?.accounts.map(a => a.id)).toContain(acct.id);
+    const named = unwrapRecurring(await mcp.call('summarize_transactions', { ...args, account_ids: [acct.id] }));
+    const found = named.series.find(s => s.payeeName === payee.name);
+    expect(found?.frequency).toBe('monthly');
+    expect(found?.latestAmount).toBe(2500);
+    expect(named.excludedOffBudget).toBeUndefined();
+  });
+
   // ==================== TRANSFERS (1 tool) ====================
   // #366: manage_transactions transfer had unit coverage and nothing at integration level.
   // The only E2E reference lived in tests/e2e/suites/transactions.ts, which never ran,
@@ -7571,6 +7599,30 @@ test.describe('legacy smoke (MCP_TOOL_SURFACE=all)', () => {
     const ghostId = '00000000-0000-4000-8000-000000000881';
     await expect(mcp.call('actual_transactions_aggregate', { ...args, accountIds: [ghostId] }))
       .rejects.toThrow(new RegExp(`Account "${ghostId}" not found`));
+  });
+
+  // #907: the legacy recurring tool follows the same off-budget rule as summarize_transactions recurring.
+  test('actual_recurring_expenses_summary - leaves off-budget accounts out unless accountIds names them (#907)', async ({ mcp, makeAccount, makePayee, makeTransaction }) => {
+    type RecurringOut = {
+      series: Array<{ payeeName: string; frequency: string; latestAmount: number }>;
+      excludedOffBudget?: { transactionCount: number; accounts: { id: string; name: string }[] };
+    };
+    const unwrapRecurring = (res: unknown) => ((res && (res as { result?: unknown }).result) ?? res) as RecurringOut;
+    const acct = await makeAccount();
+    const payee = await makePayee();
+    for (const date of ['2025-06-15', '2025-07-15', '2025-08-15']) {
+      await makeTransaction({ account: acct, amount: -2500, date, payee: payee.id });
+    }
+    await mcp.call('manage_accounts', { action: 'update', entity: 'account', id: acct.id, offbudget: true });
+    const args = { startDate: '2025-01-01', endDate: '2025-08-31', minOccurrences: 3, includeInactive: true };
+    const unnamed = unwrapRecurring(await mcp.call('actual_recurring_expenses_summary', args));
+    expect(unnamed.series.map(s => s.payeeName)).not.toContain(payee.name);
+    expect(unnamed.excludedOffBudget?.accounts.map(a => a.id)).toContain(acct.id);
+    const named = unwrapRecurring(await mcp.call('actual_recurring_expenses_summary', { ...args, accountIds: [acct.id] }));
+    const found = named.series.find(s => s.payeeName === payee.name);
+    expect(found?.frequency).toBe('monthly');
+    expect(found?.latestAmount).toBe(2500);
+    expect(named.excludedOffBudget).toBeUndefined();
   });
 
   // #884 (ADR 0005): the same scenario as the summarize_transactions grouped row, on the legacy aggregate.

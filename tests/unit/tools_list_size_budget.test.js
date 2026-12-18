@@ -141,6 +141,8 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 //   #887 (matchCount and matchTotalAmount on the four limited searches): the default list is 128,417
 //   bytes (128,096 before, 321 added: one clause on each legacy search description and the compact
 //   search_transactions lines). The per-tool ceiling is unchanged; the total ceiling is the measured total plus 8.
+// #907: +106 bytes, one sentence on actual_recurring_expenses_summary (off-budget accounts left out unless named); the compact
+// summarize_transactions line got 21 bytes shorter. The default list is 142,083 bytes, the ceiling that plus 8. The per-tool ceiling is unchanged.
 // #888: +17 bytes, the query tool text names the raw_synced_data field, which no listing returns any more.
 // #895: +87 bytes, one sentence: raw_synced_data is large, select it only to troubleshoot bank sync.
 // #867: +304 bytes, a range bound is a number or a date on the four legacy rule tools, and the value text says which.
@@ -148,7 +150,7 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 // kept under the per-tool ceiling by shorter wording; see COMPACT_TOTAL_CEILING.
 // #707: +3,664 bytes, the four dashboard page write tools (default list 130,307 to 133,971).
 // #708: +7,279 bytes (five widget and layout tools), see TOTAL_CEILING: the default legacy list is 141,250 bytes, the ceiling that plus 8.
-const TOTAL_CEILING = 141983;
+const TOTAL_CEILING = 142091;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -186,7 +188,8 @@ const PER_TOOL_CEILING = 4090;
 // #706: +1,473 bytes, see TOTAL_CEILING (feature-on list 139,020).
 // #707: +3,664 bytes, see TOTAL_CEILING (feature-on list 142,684).
 // #708: +7,279 bytes, see TOTAL_CEILING (feature-on list 149,963).
-const EXPERIMENTAL_TOTAL_CEILING = 150696;
+// #907: +106 bytes, see TOTAL_CEILING (feature-on list 150,796); the ceiling is that plus 8.
+const EXPERIMENTAL_TOTAL_CEILING = 150804;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.
