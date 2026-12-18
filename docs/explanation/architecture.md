@@ -741,6 +741,8 @@ DEFAULT_CONCURRENCY_LIMIT = 5   // max simultaneous API calls
 
 **Write queue replies (#908, ADR 0010).** Writes that go through `queueWriteOperation` are batched and run one after another inside one api lock. A write is answered only after the batch's trailing `api.sync()` has settled, not when its own operation ends. When that sync fails, the write still resolves with its result (it was applied locally) and the fixed warning text is pushed onto the per-call `writeWarnings` array in the request store; `executeToolCall` appends it once as a trailing `Warning: ` content item. A sync failure of the outgoing budget at a mid-batch budget switch flags the writes held at that point the same way. A write whose own operation failed still rejects with its own error.
 
+**Write queue budget pin (#909, ADR 0011).** `queueWriteOperation` records the budget the session resolves to (Sync ID and server URL, through the side-effect-free `resolveActiveBudget`) when a write is issued. `processWriteQueue` resolves it again under the entry's own request store, right after the session-liveness check and again after the budget load, and refuses the write with a `ConflictRefusal` (applied nowhere, pool connection kept, rest of the batch unaffected) when the two differ. A #189 preference restore resolves to the same budget on both sides, so it is not a change. The single-write path `withActualApiWrite` has no debounce window and is not covered.
+
 ---
 
 ## Performance & Reliability

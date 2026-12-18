@@ -217,6 +217,10 @@ If you limit the published tools, check which of these applies:
 
 A queued write is now answered after the batch's server sync. When that sync fails, the write still succeeds, and its tool result gains one extra trailing text content item that starts with `Warning: ` and says the Actual server did not confirm the change. Show it to the user and read the data back before repeating the write. `structuredContent` and error results are unchanged.
 
+## A write issued before a budget switch is refused if the switch lands first (#909)
+
+A client that sends a write and then switches budget on the same session without waiting for the write's reply used to have the write applied to the budget it switched to. The write is now refused with `The active budget changed after this write was issued and before it ran, so it was not applied.` and nothing is written. Check which budget is active and send the write again if it is still wanted. Clients that wait for each reply are unaffected (ADR 0011).
+
 ## Related
 
 - [deployment.md](deployment.md): Docker and Compose profiles.
