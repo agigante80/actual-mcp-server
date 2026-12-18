@@ -209,6 +209,10 @@ If you limit the published tools, check which of these applies:
 - `MCP_TOOLSETS=chat` or `query`: the client has the query tool but no listing, so it could not read the raw record before. It can now, when a query names the field. There is no setting that hides this one field; to prevent it, do not publish the query tool. The query tool's description tells the assistant to select the field only to troubleshoot bank sync (#895); that is a hint, not a block.
 - `MCP_TOOLSETS=transactions`: the client has the listings but not the query tool, so it can no longer read the raw record. Add `query` to the list to get it back; that allows any read-only query, not only this field.
 
+## A successful write reply can carry a Warning item (#908)
+
+A queued write is now answered after the batch's server sync. When that sync fails, the write still succeeds, and its tool result gains one extra trailing text content item that starts with `Warning: ` and says the Actual server did not confirm the change. Show it to the user and read the data back before repeating the write. `structuredContent` and error results are unchanged.
+
 ## Related
 
 - [deployment.md](deployment.md): Docker and Compose profiles.

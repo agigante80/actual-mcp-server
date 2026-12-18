@@ -460,6 +460,18 @@ export function initialBudgetForSession(sessionId: string): BudgetConfig | undef
  * Cost in the common case is one string comparison; a single-budget deployment always resolves
  * the same syncId and downloads nothing. The multi-budget cost is real and is tracked as #391.
  */
+/**
+ * #908: set when the sync of the OUTGOING budget at a re-selection failed. Module state, safe
+ * because it is written only inside the api lock; the write drain clears it at its start and
+ * takes it after each re-selection, so a value left by withActualApiWrite cannot leak in.
+ */
+let outgoingSyncFailed = false;
+
+/** Fixed text, no upstream error (it can carry the server URL, #438). */
+const WRITE_UNCONFIRMED_WARNING =
+  'The change was applied, but the Actual server did not confirm it (sync failed). ' +
+  'Read it back before repeating this write; repeating it may apply it twice.';
+
 async function ensureLoadedBudgetMatchesSession(): Promise<void> {
   if (_skipApiInitForTests) return;
 
@@ -509,6 +521,7 @@ async function ensureLoadedBudgetMatchesSession(): Promise<void> {
     try {
       await withOpTimeout(() => (api as unknown as { sync: () => Promise<unknown> }).sync(), 'sync');
     } catch (syncErr) {
+      outgoingSyncFailed = true;   // #908
       logger.warn('[ADAPTER] could not sync the outgoing budget before re-selecting', {
         loadedSyncId: loaded,
         error: syncErr instanceof Error ? syncErr.message : String(syncErr),
@@ -1306,8 +1319,21 @@ interface WriteOperation<T> {
   // write method costs one extra listing, while wrongly claiming preservation causes a false
   // not-found. Never invert this default.
   preservesListings?: readonly DrainListingKind[];
-  /** #389: set when the queue-wait bound rejected this entry before it ever started. */
+  /**
+   * #389: set when the queue-wait bound rejected this entry before it ever started. Such an entry
+   * is also settled; the drain loop reads this flag to skip it, and `settled` below covers every
+   * other settle site (#908), so the two are checked together wherever a settle is decided.
+   */
   settledEarly?: boolean;
+  // #908: a queued write is not answered when its operation ends but after the batch's api.sync().
+  // `held` means the operation succeeded and `heldResult` is its result; `unconfirmed` means the
+  // server may not have it (the trailing sync failed, or an outgoing sync at a budget switch did);
+  // `settled` means resolve or reject was already called, tracked explicitly rather than relying
+  // on promise idempotence.
+  held?: boolean;
+  heldResult?: unknown;
+  unconfirmed?: boolean;
+  settled?: boolean;
   // #407: an optional per-operation timeout override. Only a budget import sets it: an import is
   // legitimately long rather than stalled, and since #394 it is a TRACKED load that every other
   // session waits on, so abandoning it at the general bound stalls the process without making the
@@ -1620,6 +1646,27 @@ async function processWriteQueue() {
   // in the dispatch loop for why batchSessionId alone is not enough there.
   const batchSessionIds = [...new Set(batch.map((b) => b.sessionId).filter((x): x is string => !!x))];
   const usePoolBranch = !!batchSessionId && _hasPooledConnection(batchSessionId);
+
+  // #908: replies are held until the batch's api.sync() has settled. See the WriteOperation fields.
+  const rejectEntry = (entry: WriteOperation<any>, error: unknown) => {
+    if (entry.settled || entry.settledEarly) return;
+    entry.settled = true;
+    try { entry.reject(error); } catch (e) { logger.error('[WRITE QUEUE] Error rejecting operation:', e); }
+  };
+  const markHeldUnconfirmed = () => {
+    for (const entry of batch) if (entry.held && !entry.settled) entry.unconfirmed = true;
+  };
+  // Answers every held, unsettled entry with its result (plus the fixed warning when unconfirmed).
+  // Never rejects: the operation ran, and a rejection would invite a duplicate retry (option B of
+  // ADR 0010). Must not throw, so it can run first in the catch blocks and before pool teardown.
+  const releaseHeld = () => {
+    for (const entry of batch) {
+      if (!entry.held || entry.settled || entry.settledEarly) continue;
+      entry.settled = true;
+      if (entry.unconfirmed) entry.requestStore?.writeWarnings?.push(WRITE_UNCONFIRMED_WARNING);
+      try { entry.resolve(entry.heldResult); } catch (e) { logger.error('[WRITE QUEUE] Error resolving operation:', e); }
+    }
+  };
   logger.debug(
     `[WRITE QUEUE] Processing batch of ${batch.length} operations ` +
       `(sessionId=${batchSessionId ?? 'none'}, poolBranch=${usePoolBranch})`,
@@ -1650,6 +1697,7 @@ async function processWriteQueue() {
       // carry settledEarly and are skipped by the loop below.
       lockAcquired = true;
       if (lockWaitLimitMs > 0) clearStrandedBounds();
+      outgoingSyncFailed = false;   // #908: a value left by an earlier re-select is not this drain's
       try {
         if (usePoolBranch) {
           // Pool branch: api singleton already live for this session, no need
@@ -1707,7 +1755,7 @@ async function processWriteQueue() {
         // to introduce while removing another.
         let failedFast = 0;
         for (const entry of batch) {
-          const { operation, resolve, reject, preservesListings, requestStore, timeoutMs } = entry;
+          const { operation, preservesListings, requestStore, timeoutMs } = entry;
           // #389: this operation is STARTING, so its queue-wait bound no longer applies. Cleared
           // before any await, so the timer can never fire on an in-flight op.
           started.add(entry);
@@ -1732,7 +1780,7 @@ async function processWriteQueue() {
             // and its message matches TRANSIENT_ERROR_PATTERNS while describing something that is
             // not this operation's failure. `cause` keeps the real origin attached.
             failedFast++;
-            reject(new Error(
+            rejectEntry(entry, new Error(
               'This write was queued behind an operation whose budget load is still outstanding, ' +
               'so it was failed immediately rather than waiting for the same bound. Retry it.',
               { cause: stuckLoadError },
@@ -1747,7 +1795,7 @@ async function processWriteQueue() {
           // refusal: those mean the caller's input was wrong, and this one is not (gate round 2,
           // tool-author lens). The check is repeated just before the operation runs, below.
           if (entry.sessionId && !isSessionLive(entry.sessionId)) {
-            reject(new Error(SESSION_ENDED_BEFORE_WRITE));
+            rejectEntry(entry, new Error(SESSION_ENDED_BEFORE_WRITE));
             continue;
           }
           try {
@@ -1793,7 +1841,17 @@ async function processWriteQueue() {
                 stuckLoadError = waitErr instanceof Error ? waitErr : new Error(String(waitErr));
                 throw waitErr;
               }
-              await ensureLoadedBudgetMatchesSession();
+              try {
+                await ensureLoadedBudgetMatchesSession();
+              } finally {
+                // #908: read in a finally so a throwing load cannot skip it. A failed sync of the
+                // outgoing budget means every entry held so far may not be on the server: the
+                // trailing sync covers only the last budget.
+                if (outgoingSyncFailed) {
+                  outgoingSyncFailed = false;
+                  markHeldUnconfirmed();
+                }
+              }
               // #563 round 3: the check above ran before the awaits in this block. Holding the
               // api lock does not hold teardown off: with the pool disabled nothing in teardown
               // takes the lock, so the session can end (and its budget selection be released)
@@ -1821,7 +1879,9 @@ async function processWriteQueue() {
               // may still be awaiting a read, and must not write after the next entry has started.
               return await runAbandonable(operation, 'operation', timeoutMs);
             });
-            resolve(result);
+            // #908: held, not resolved. releaseHeld answers it after the trailing sync.
+            entry.held = true;
+            entry.heldResult = result;
           } catch (error) {
             // Class and log-safe text only (#559): a refusal names the id the caller sent
             // (which can be a name, #388), and upstream text can quote the written values.
@@ -1829,7 +1889,7 @@ async function processWriteQueue() {
             // #419: remember an infrastructure-level failure so the batch-end
             // shutdown self-heals (see drainForceFullShutdown above).
             if (_shouldDropPoolOnError(error)) drainForceFullShutdown = true;
-            reject(error);
+            rejectEntry(entry, error);
           } finally {
             // #378: drop everything this operation did not explicitly promise to leave alone,
             // and do it whether the op resolved OR THREW. A failed op may still have written
@@ -1893,6 +1953,11 @@ async function processWriteQueue() {
           logger.debug(`[WRITE QUEUE] Sync completed`);
         } catch (syncError) {
           logger.error('[WRITE QUEUE] Sync failed:', syncError);
+          // #908: the writes were applied locally but the server did not confirm them. Answer them
+          // NOW, before any pool teardown below: api.shutdown() is unbounded and would hold every
+          // reply of the batch.
+          markHeldUnconfirmed();
+          releaseHeld();
           // #419: a legacy-branch infrastructure-level sync failure self-heals
           // too, so the next stdio batch re-inits fresh rather than reusing a
           // singleton whose sync just failed.
@@ -1916,6 +1981,10 @@ async function processWriteQueue() {
           // Individual operation errors were already reported to callers
         }
 
+        // #908: sync succeeded (a failed one already released above): answer the held writes
+        // before any teardown, so a shutdown throw can never turn an applied write into an error.
+        releaseHeld();
+
         if (!usePoolBranch) {
           // Legacy branch only: actually shut the singleton down.
           // shutdownActualApi() itself short-circuits to sync-only if another
@@ -1926,15 +1995,14 @@ async function processWriteQueue() {
         }
         logger.debug(`[WRITE QUEUE] Batch completed successfully`);
       } catch (error) {
+        // #908: first statement, so nothing below can strand a held write. An entry whose
+        // operation ran is released with its result and the warning (the sync state is unknown),
+        // never rejected: a rejection would invite a duplicate retry.
+        markHeldUnconfirmed();
+        releaseHeld();
         logger.error('[WRITE QUEUE] Fatal error in write queue:', error);
         // Reject any operations that weren't processed
-        batch.forEach(({ reject }) => {
-          try {
-            reject(error);
-          } catch (e) {
-            logger.error('[WRITE QUEUE] Error rejecting operation:', e);
-          }
-        });
+        batch.forEach((entry) => rejectEntry(entry, error));
         // Pool branch: drop the pool entry if the error suggests infrastructure
         // corruption. Legacy branch: full shutdown.
         if (usePoolBranch) {
@@ -1980,13 +2048,10 @@ async function processWriteQueue() {
     // Reject the batch here instead. The operations never ran and nothing was written, so this
     // is the same contract queueWriteOperation's residency rejection uses.
     logger.error('[WRITE QUEUE] Could not acquire the api lock for this batch:', lockError);
-    batch.forEach(({ reject }) => {
-      try {
-        reject(lockError);
-      } catch (e) {
-        logger.error('[WRITE QUEUE] Error rejecting operation:', e);
-      }
-    });
+    // #908: an entry still held here ran; release it with the warning instead of rejecting it.
+    markHeldUnconfirmed();
+    releaseHeld();
+    batch.forEach((entry) => rejectEntry(entry, lockError));
   } finally {
     isProcessingWrites = false;
     // #278: ALWAYS re-drain a non-empty queue. The old `&& writeSessionTimeout === null`

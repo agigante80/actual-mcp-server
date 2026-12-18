@@ -27,7 +27,8 @@ console.log('\n[#642] outputSchema + structuredContent');
 
 const { z } = await import('zod');
 const { ListToolsResultSchema } = await import('@modelcontextprotocol/sdk/types.js');
-const { frameToolResult, outputJsonSchema, executeAndFrame } = await import('../../dist/src/lib/tool-output.js');
+const { frameToolResult, outputJsonSchema, executeAndFrame, executeToolCall } = await import('../../dist/src/lib/tool-output.js');
+const { requestContext } = await import('../../dist/src/lib/requestContext.js');
 const { buildToolListEntries } = await import('../../dist/src/lib/tool-list-entry.js');
 const manager = (await import('../../dist/src/actualToolsManager.js')).default;
 const adapter = (await import('../../dist/src/lib/actual-adapter.js')).default;
@@ -283,6 +284,47 @@ await check('published output schemas pass the pattern compat walk (and there is
 await check('NEGATIVE: the walk flags a u-flag-only pattern in an output schema', () => {
   const s = z.toJSONSchema(z.object({ n: z.string().regex(/^[\p{L}]+$/u) }).loose(), { io: 'output' });
   assert.strictEqual(patternProblems(s, 'fixture').length, 1);
+});
+
+// ---- #908: the write-queue warning channel ----------------------------------------------------
+const WRITE_WARNING =
+  'The change was applied, but the Actual server did not confirm it (sync failed). ' +
+  'Read it back before repeating this write; repeating it may apply it twice.';
+await check('#908 executeToolCall appends one Warning item after a successful result, structuredContent untouched', async () => {
+  const stub = { executeToolChecked: async () => {
+    requestContext.getStore().writeWarnings.push(WRITE_WARNING);
+    return { value: { success: true }, check: 'valid' };
+  } };
+  const r = await executeToolCall(stub, 'actual_x', {});
+  assert.deepStrictEqual(r.content, [
+    { type: 'text', text: '{"success":true}' },
+    { type: 'text', text: `Warning: ${WRITE_WARNING}` },
+  ]);
+  assert.deepStrictEqual(r.structuredContent, { success: true });
+});
+await check('#908 an isError result gets no warning item', async () => {
+  const stub = { executeToolChecked: async () => {
+    requestContext.getStore().writeWarnings.push(WRITE_WARNING);
+    throw new Error('boom');
+  } };
+  assert.deepStrictEqual(await executeToolCall(stub, 'actual_x', {}), { isError: true, content: [{ type: 'text', text: 'boom' }] });
+});
+await check('#908 a duplicated warning text is appended once, and each call has its own array', async () => {
+  const stub = { executeToolChecked: async () => {
+    requestContext.getStore().writeWarnings.push(WRITE_WARNING, WRITE_WARNING);
+    return { value: { success: true } };
+  } };
+  const [a, b] = await Promise.all([executeToolCall(stub, 'actual_x', {}), executeToolCall(stub, 'actual_x', {})]);
+  for (const r of [a, b]) assert.strictEqual(r.content.filter((c) => c.text.startsWith('Warning: ')).length, 1);
+  const quiet = await executeToolCall({ executeToolChecked: async () => ({ value: { success: true } }) }, 'actual_x', {});
+  assert.deepStrictEqual(quiet.content, [{ type: 'text', text: '{"success":true}' }]);
+});
+await check('#908 the per-call store keeps the outer store fields and starts empty', async () => {
+  let seen;
+  const stub = { executeToolChecked: async () => { seen = requestContext.getStore(); return { value: {} }; } };
+  await requestContext.run({ sessionId: 's-908' }, () => executeToolCall(stub, 'actual_x', {}));
+  assert.strictEqual(seen.sessionId, 's-908');
+  assert.deepStrictEqual(seen.writeWarnings, []);
 });
 
 // ---- both transports, end to end ------------------------------------------------------------

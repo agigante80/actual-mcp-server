@@ -60,6 +60,11 @@ export interface RequestStore {
   // Keeping stdio off the pooled branch entirely is simpler and safer than
   // teaching the pool a second liveness model.
   transport?: 'http' | 'stdio';
+  // #908: warnings the write queue raises for ONE tool call (today: a queued write whose server
+  // sync failed). executeToolCall opens a fresh array per call, so a JSON-RPC batch on one HTTP
+  // request cannot share it, and the framing appends each distinct text once after a successful
+  // result. Content-only: scripts and startup callers have no array and keep only the log line.
+  writeWarnings?: string[];
 }
 
 export const requestContext = new AsyncLocalStorage<RequestStore>();

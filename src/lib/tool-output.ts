@@ -29,6 +29,7 @@
 import { z, type ZodTypeAny } from 'zod';
 import { McpError, ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { UnknownToolError } from './errors.js';
+import { requestContext } from './requestContext.js';
 import { sanitizeKey } from './zod-error-format.js';
 import type { ToolDefinition } from '../../types/tool.d.js';
 
@@ -209,7 +210,20 @@ export async function executeToolCall(
     throw new Error(`Tool executor not available for ${name}`);
   }
   try {
-    return await executeAndFrame(mcp, name, args);
+    // #908: a per-call warning channel. Spread so a JSON-RPC batch on one HTTP request gets one
+    // array per call; the write queue captures this store at enqueue (entry.requestStore).
+    const writeWarnings: string[] = [];
+    const framed = await requestContext.run(
+      { ...(requestContext.getStore() ?? {}), writeWarnings },
+      () => executeAndFrame(mcp, name, args),
+    );
+    // An isError result gets no warning: the caller already treats the call as failed (#908).
+    if (!framed.isError) {
+      for (const w of new Set(writeWarnings)) {
+        framed.content.push({ type: 'text', text: `Warning: ${w}` });
+      }
+    }
+    return framed;
   } catch (err) {
     if (err instanceof McpError || err instanceof InvalidToolCallError) throw err;
     if (err instanceof UnknownToolError) throw unknownToolError(err.tool);
