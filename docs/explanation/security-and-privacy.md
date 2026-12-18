@@ -615,10 +615,15 @@ Never delete either environment: it deletes the secrets in it, and a job naming 
 environment recreates it with no policy. To roll back after the secrets moved, restore the credentials first,
 then the code: re-add both repository secrets, clear the npm Trusted Publisher environment on
 npmjs.com, and only then revert the `environment:` lines. Known residuals:
-`GITHUB_TOKEN` write scopes (`packages: write` for GHCR, `contents: write`, `actions: write`)
-are requested by the workflow itself and no environment can withhold them (#864; the unit test job
-holds `contents: read` only since #893); and
-`mcp-publisher login github-oidc` has no environment binding on the registry side, so its
+a workflow pushed on any branch can request `packages: write` for its own jobs, because no
+environment can withhold a `GITHUB_TOKEN` scope the workflow itself requests; repository write
+access, held by the maintainer and by installed Apps such as the dependency updater, is the
+boundary (decision record: [ADR 0009](../architecture/0009-ci-cd-keeps-github-token-for-ghcr-with-least-privilege-scopes.md)).
+Since #864 the workflow-level block of `ci-cd.yml` is `contents: read` only, and `packages: write`
+is held by `docker-build` and `docker-publish` alone (the unit test job holds `contents: read`
+only since #893). `tests/unit/workflow_permissions.test.js` is a regression guard, not an
+enforcement boundary: a branch push can edit the workflow and the test together (see ADR 0009).
+Also, `mcp-publisher login github-oidc` has no environment binding on the registry side, so its
 protection is the `release` policy alone.
 
 ### The updater is split by trust (#863)
