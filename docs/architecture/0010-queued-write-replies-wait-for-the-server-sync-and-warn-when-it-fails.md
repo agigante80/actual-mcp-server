@@ -43,6 +43,8 @@ Option C. The maintainer accepted the recommendation on 2026-12-18 ("Follow sugg
 - The channel is content only and lives in `AsyncLocalStorage`: scripts and startup callers have no array and keep only the log line.
 - `withActualApiWrite` keeps throwing on a sync failure (it is the single-write path and already loud). Bank sync and imports keep their current paths. An `isError` result after an earlier unconfirmed write in the same call carries no warning: the caller already treats the call as failed.
 - Clients that drop trailing content items never show the warning; `docs/guides/upgrading.md` says to show it.
+- An operation that re-points the loaded budget inside the drain (a budget import closes the open file without a sync) marks every write held before it as unconfirmed, because the trailing sync covers only the file loaded at the end. The drain compares the loaded budget before and after each operation; a re-select by the session precondition happens before that read and keeps its own outgoing-sync check.
+- Replies now wait for the whole drain. A client whose own deadline is shorter than the drain can time out on a write that was applied; that was weighed against the silent loss of option A and accepted.
 
 ## Sources
 

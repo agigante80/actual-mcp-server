@@ -238,6 +238,21 @@ describe('(9) fatal path: a throw inside the loop releases the held write with t
   check(s2.writeWarnings.length === 0, 'and gets no warning');
 }
 
+// ---------------------------------------------------------------------------
+describe('(10) an operation that re-points the loaded budget (an import) warns the writes held before it');
+{
+  reset();
+  const s1 = store(), s2 = store();
+  const w1 = queue(s1, async () => 'first');
+  // Stands in for actual_budgets_import: it closes the open file without a sync and opens another.
+  const w2 = queue(s2, async () => { apiState.setLoadedBudgetSyncId('budget-imported'); loaded = 'budget-imported'; return 'imported'; });
+  await Promise.all([w1.promise, w2.promise]);
+  check(w1.state === 'resolved' && w1.value === 'first', 'the earlier write still resolves');
+  check(JSON.stringify(s1.writeWarnings) === JSON.stringify([WARNING]), 'and carries the warning: the trailing sync covered only the imported file');
+  check(w2.state === 'resolved' && s2.writeWarnings.length === 0, 'the re-pointing operation itself gets no warning');
+  apiState.setLoadedBudgetSyncId(null); loaded = null;
+}
+
 console.log(`\n[#908] ${passed} passed, ${failed} failed`);
 await sleep(0);
 process.exit(failed > 0 ? 1 : 0);

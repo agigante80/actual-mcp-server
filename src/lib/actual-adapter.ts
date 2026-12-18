@@ -1798,6 +1798,10 @@ async function processWriteQueue() {
             rejectEntry(entry, new Error(SESSION_ENDED_BEFORE_WRITE));
             continue;
           }
+          // #908 review: the loaded budget just before this operation runs. An operation that
+          // re-points the connection itself (a budget import closes the open file without a sync)
+          // displaces every write held so far, which the trailing sync then never covers.
+          let loadedBeforeOp: string | null | undefined;
           try {
             // #390 round 2: run each op in the context it was ENQUEUED in.
             //
@@ -1877,6 +1881,7 @@ async function processWriteQueue() {
               // finds the entry fresh and returns without evicting.
               // #800: runAbandonable, not withOpTimeout: once this entry loses the race its callback
               // may still be awaiting a read, and must not write after the next entry has started.
+              loadedBeforeOp = getLoadedBudgetSyncId();
               return await runAbandonable(operation, 'operation', timeoutMs);
             });
             // #908: held, not resolved. releaseHeld answers it after the trailing sync.
@@ -1891,6 +1896,16 @@ async function processWriteQueue() {
             if (_shouldDropPoolOnError(error)) drainForceFullShutdown = true;
             rejectEntry(entry, error);
           } finally {
+            // #908 review: the operation moved the loaded budget (resolved or threw), so the writes
+            // held before it are on a file the trailing sync will not see. Warn them, never this
+            // entry: its own budget is the one the trailing sync covers. A re-select by
+            // ensureLoadedBudgetMatchesSession happens before loadedBeforeOp is read, and has its
+            // own outgoing-sync check above.
+            if (loadedBeforeOp !== undefined && getLoadedBudgetSyncId() !== loadedBeforeOp) {
+              for (const other of batch) {
+                if (other !== entry && other.held && !other.settled) other.unconfirmed = true;
+              }
+            }
             // #378: drop everything this operation did not explicitly promise to leave alone,
             // and do it whether the op resolved OR THREW. A failed op may still have written
             // before failing, so a rejection is not evidence that nothing changed.
