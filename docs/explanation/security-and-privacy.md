@@ -1385,6 +1385,8 @@ npm audit fix
 - Review dependency changes in PRs
 - Verify package maintainer reputation (npm downloads, GitHub stars)
 - Avoid dependencies with excessive transitive deps
+
+**GitHub Actions (#915):** every third-party action in `.github/workflows/` is referenced by its full 40-character commit SHA with the release tag as a trailing comment (`uses: owner/repo@<sha> # v1.2.3`), because a tag or branch can be moved by whoever controls the action's repository. GitHub-owned actions (`actions/*`, `github/codeql-action/*`) stay on major tags. Dependabot bumps the `github-actions` ecosystem weekly and updates a SHA together with its comment. `tests/unit/workflow_action_pinning.test.js` fails the build on a tag, branch, short or uppercase SHA, or a missing version comment. The `aquasecurity/trivy-action` step also sets `version:` to pin the scanner binary; Dependabot does not change that input, so when merging a trivy-action bump, check by hand that the pinned `version:` is not older than the new action's default.
 - Monitor for typosquatting attempts
 - Use npm audit before every release
 
