@@ -33,7 +33,7 @@ const InputSchema = z.object({
   months: z.number().int().min(1).max(60).optional()
     .describe('Lookback in months (1 to 60) ending at endDate; not with startDate. Default 18'),
   accountIds: z.array(z.string().min(1)).min(1).max(100).optional()
-    .describe('Account ids to limit the scan to, from actual_accounts_list; a name is refused with the id it matches. Omit for all accounts'),
+    .describe('Account ids to limit the scan to, from actual_accounts_list; a name is refused with the id it matches. Omit for every on-budget account; name an off-budget account to include it'),
   minOccurrences: z.number().int().min(2).max(100).default(3)
     .describe('Fewest posted occurrences (2 to 100) for a series to count. Default 3'),
   includeInactive: z.boolean().default(false)

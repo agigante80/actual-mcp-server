@@ -150,7 +150,8 @@ for (const k of ['MCP_TOOLSETS', 'MCP_TOOLS', 'MCP_READ_ONLY', 'MCP_TOOL_SURFACE
 // kept under the per-tool ceiling by shorter wording; see COMPACT_TOTAL_CEILING.
 // #707: +3,664 bytes, the four dashboard page write tools (default list 130,307 to 133,971).
 // #708: +7,279 bytes (five widget and layout tools), see TOTAL_CEILING: the default legacy list is 141,250 bytes, the ceiling that plus 8.
-const TOTAL_CEILING = 142091;
+// #907 review: +53 bytes, the legacy accountIds text says omitting it covers every on-budget account (default list 142,136, ceiling that plus 8).
+const TOTAL_CEILING = 142144;
 const PER_TOOL_CEILING = 4090;
 // #840: the legacy ceiling WITH the experimental feature budget_automations enabled. The default
 // list is unchanged (TOTAL_CEILING above is not raised); enabling the feature adds one tool,
@@ -189,7 +190,8 @@ const PER_TOOL_CEILING = 4090;
 // #707: +3,664 bytes, see TOTAL_CEILING (feature-on list 142,684).
 // #708: +7,279 bytes, see TOTAL_CEILING (feature-on list 149,963).
 // #907: +106 bytes, see TOTAL_CEILING (feature-on list 150,796); the ceiling is that plus 8.
-const EXPERIMENTAL_TOTAL_CEILING = 150804;
+// #907 review: +53 bytes, see TOTAL_CEILING (feature-on list 150,849); the ceiling is that plus 8.
+const EXPERIMENTAL_TOTAL_CEILING = 150857;
 // The ceiling for the compact tools COMBINED (what the `compact` surface lists; the design
 // record plans 15). The per-tool ceiling above applies to each compact entry unchanged. The
 // `all` surface lists both, so its budget is the sum of the two ceilings, never a third number.

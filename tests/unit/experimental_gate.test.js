@@ -281,7 +281,8 @@ await check('NEGATIVE: getExperimentalFeatures() before initialize() fails close
 // compact 45567 to 47312, all 179537 to 189288; counts legacy 96, compact 15, all 111.
 // #907 (recurring leaves off-budget accounts out): legacy 141977 to 142083 (one sentence), compact 47312 to 47291
 // (the off-budget clause lost "Except in recurring,"), all 189288 to 189373; counts unchanged.
-const DEFAULT_BYTES = { legacy: 142083, compact: 47291, all: 189373 };
+// #907 review: legacy 142083 to 142136 and all 189373 to 189426 (the legacy accountIds text, +53 bytes); compact unchanged.
+const DEFAULT_BYTES = { legacy: 142136, compact: 47291, all: 189426 };
 const DEFAULT_COUNT = { legacy: 96, compact: 15, all: 111 };
 const LIST_ENTITIES_DEFAULT_BYTES = 4072;
 
