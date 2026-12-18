@@ -54,6 +54,7 @@ export default createTool({
   description: [
     'Detect recurring expenses (subscriptions, bills) from posted transaction history, without relying on schedules.',
     'Transfers, income, starting balances, and split-parent duplicates are excluded; a transfer is never recurring.',
+    'Off-budget accounts are left out unless accountIds names them; excludedOffBudget lists what was left out.',
     'Date drift and month-end clamping are tolerated, distinct amount lanes for one payee stay separate, and a later contiguous lane is treated as a price change with the exact new latestAmount preserved.',
     'A series that has gone quiet is inactive after a two-miss rule; includeInactive controls whether it appears.',
     'Annualized amounts use exact integer multipliers: weekly 52, biweekly 26, monthly 12, quarterly 4, yearly 1.',

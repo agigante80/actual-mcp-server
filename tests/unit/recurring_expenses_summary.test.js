@@ -188,6 +188,105 @@ await acheck('months lookback computes a clean one-month window across a month-e
   assert.strictEqual(r.dateRange.endDate, '2026-03-31');
 });
 
+console.log('\n[recurring] #907 off-budget accounts are left out unless named');
+
+{
+  const obAccounts = [
+    { id: 'personal', name: 'Personal' },
+    { id: 'broker', name: 'Brokerage', offbudget: true },
+    { id: 'loan', name: 'Loan', offbudget: true },
+  ];
+  const obCategories = [{ id: 'dining', name: 'Dining', group: 'wants' }, { id: 'salary', name: 'Salary', group: 'inc', is_income: true }];
+  const obPayees = [{ id: 'netflix', name: 'Netflix' }, { id: 'fee', name: 'Fee' }, { id: 'bank', name: 'Bank' }];
+  const obRun = (transactions, overrides = {}, extra = {}) => summarizeRecurringExpenses(
+    { accounts: obAccounts, categories: obCategories, categoryGroups: [], payees: obPayees, transactions, transferCounterparts: [], ...extra },
+    { startDate: '2025-01-01', endDate: '2025-08-31', minOccurrences: 3, includeInactive: true, ...overrides },
+  );
+  const monthly = (payee, amount, account) => ['2025-06-15', '2025-07-15', '2025-08-15']
+    .map((date, i) => ({ id: `${account}-${payee}-${i}`, date, amount: -amount, account, payee }));
+
+  check('named off-budget account is analysed and excludedOffBudget is absent', () => {
+    const r = obRun(monthly('fee', 5000, 'broker'), { accountIds: ['broker'] });
+    assert.strictEqual(r.series.length, 1);
+    assert.strictEqual(r.series[0].payeeId, 'fee');
+    assert.strictEqual(r.series[0].frequency, 'monthly');
+    assert.strictEqual(r.series[0].latestAmount, 5000);
+    assert.strictEqual(r.excludedOffBudget, undefined);
+  });
+
+  check('NEGATIVE: unnamed off-budget account is left out and reported', () => {
+    const r = obRun([...monthly('fee', 5000, 'broker'), ...monthly('netflix', 1200, 'personal')]);
+    assert.deepStrictEqual(r.series.map(s => s.payeeId), ['netflix']);
+    assert.deepStrictEqual(r.excludedOffBudget, { transactionCount: 3, accounts: [{ id: 'broker', name: 'Brokerage' }] });
+    assert.strictEqual(r.totalAnnualizedRecurringExpenses, 1200 * 12);
+  });
+
+  check('NEGATIVE: accountIds naming a different on-budget account does not report the off-budget one', () => {
+    const r = obRun([...monthly('fee', 5000, 'broker'), ...monthly('netflix', 1200, 'personal')], { accountIds: ['personal'] });
+    assert.deepStrictEqual(r.series.map(s => s.payeeId), ['netflix']);
+    assert.strictEqual(r.excludedOffBudget, undefined);
+  });
+
+  check('NEGATIVE: rows another rule drops are not counted as off-budget exclusions', () => {
+    const r = obRun([
+      { id: 't1', date: '2025-07-01', amount: -5000, account: 'broker', payee: 'fee', transfer_id: 'x' },
+      { id: 't2', date: '2025-07-02', amount: 5000, account: 'broker', payee: 'bank', category: 'salary' },
+      { id: 't3', date: '2025-07-03', amount: -5000, account: 'broker', payee: 'fee', starting_balance_flag: true },
+      { id: 't4', date: '2025-07-04', amount: -5000, account: 'broker' },
+      { id: 't5', date: '2024-12-31', amount: -5000, account: 'broker', payee: 'fee' },
+    ]);
+    assert.strictEqual(r.excludedOffBudget, undefined);
+    assert.deepStrictEqual(r.series, []);
+  });
+
+  check('a lone off-budget outflow is counted although no series forms', () => {
+    const r = obRun([{ id: 'one', date: '2025-07-15', amount: -5000, account: 'broker', payee: 'fee' }]);
+    assert.deepStrictEqual(r.series, []);
+    assert.deepStrictEqual(r.excludedOffBudget, { transactionCount: 1, accounts: [{ id: 'broker', name: 'Brokerage' }] });
+  });
+
+  check('a split parent counts once', () => {
+    const r = obRun([{
+      id: 'p', date: '2025-07-15', amount: -5000, account: 'broker', payee: 'fee', is_parent: true,
+      subtransactions: [
+        { id: 'p1', date: '2025-07-15', amount: -3000, account: 'broker', payee: 'fee' },
+        { id: 'p2', date: '2025-07-15', amount: -2000, account: 'broker', payee: 'fee' },
+      ],
+    }]);
+    assert.strictEqual(r.excludedOffBudget.transactionCount, 1);
+  });
+
+  check('an inactive off-budget series is still reported as left out', () => {
+    const r = obRun(monthly('fee', 5000, 'broker'), { endDate: '2026-01-31', includeInactive: false });
+    assert.deepStrictEqual(r.series, []);
+    assert.strictEqual(r.excludedOffBudget.transactionCount, 3);
+  });
+
+  check('two off-budget accounts sort by name then id; a missing name falls back to the id', () => {
+    const r = obRun(
+      [...monthly('fee', 5000, 'loan'), ...monthly('fee', 5000, 'broker'), ...monthly('fee', 5000, 'noname')],
+      {},
+      { accounts: [{ id: 'loan', name: 'Loan', offbudget: true }, { id: 'broker', name: 'Brokerage', offbudget: true }, { id: 'noname', offbudget: true }] },
+    );
+    assert.strictEqual(r.excludedOffBudget.transactionCount, 9);
+    assert.deepStrictEqual(r.excludedOffBudget.accounts, [
+      { id: 'broker', name: 'Brokerage' }, { id: 'loan', name: 'Loan' }, { id: 'noname', name: 'noname' },
+    ]);
+  });
+
+  check('an account id missing from the account map is treated as on budget', () => {
+    const r = obRun(monthly('fee', 5000, 'ghost'));
+    assert.strictEqual(r.series.length, 1);
+    assert.strictEqual(r.excludedOffBudget, undefined);
+  });
+
+  check('no off-budget rows: excludedOffBudget is absent', () => {
+    const r = obRun(monthly('netflix', 1200, 'personal'));
+    assert.strictEqual(r.series.length, 1);
+    assert.strictEqual(r.excludedOffBudget, undefined);
+  });
+}
+
 adapter.getFinancialAnalysisSnapshot = originalSnapshot;
 
 console.log(`\n[recurring] Results: ${passed} passed, ${failed} failed`);

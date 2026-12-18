@@ -1,6 +1,6 @@
 {
   "compact": {
-    "bytes": 47312,
+    "bytes": 47291,
     "label": "Compact surface (default)",
     "tools": 15
   },
@@ -10,12 +10,12 @@
     "tools": 6
   },
   "compact-read-only": {
-    "bytes": 18754,
+    "bytes": 18733,
     "label": "Compact, `MCP_READ_ONLY=true`",
     "tools": 6
   },
   "legacy": {
-    "bytes": 141977,
+    "bytes": 142083,
     "label": "`MCP_TOOL_SURFACE=legacy`",
     "tools": 96
   },
@@ -25,7 +25,7 @@
     "tools": 16
   },
   "legacy-read-only": {
-    "bytes": 48664,
+    "bytes": 48770,
     "label": "Legacy, `MCP_READ_ONLY=true`",
     "tools": 39
   }

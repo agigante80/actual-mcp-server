@@ -173,7 +173,7 @@ await check('description (#754): signed reports, positive reports and the transf
   assert.ok(/grouped leaves them out by default/.test(d), 'grouped leaves transfers out by default');
   assert.ok(/account_flow keeps them apart/.test(d), 'account_flow keeps transfers apart');
   assert.ok(/except a categorized on-budget leg of an off-budget transfer, counted by its category/.test(d), 'grouped counts the categorized off-budget transfer leg (#884)');
-  assert.ok(/Except in recurring, off-budget accounts count only if named by id; excludedOffBudget lists the rest/.test(d), 'the off-budget rule excepts recurring, which still counts them (#882)');
+  assert.ok(/Off-budget accounts count only if named by id; excludedOffBudget lists the rest/.test(d) && !/Except in recurring/.test(d), 'the off-budget rule covers recurring too (#907)');
 });
 await check('NEGATIVE (#754): the false blanket claim "integer cents, outflows negative" is gone', () => {
   assert.ok(!/integer cents, outflows negative/.test(spec.description));
