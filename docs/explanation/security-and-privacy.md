@@ -583,8 +583,10 @@ received fresh credentials: a new App private key and a new Docker Hub personal 
 previous App keys and Docker Hub token are still valid, because other projects of the
 maintainer use them; they are revoked once those projects have moved to the new ones.
 
-`GITHUB_TOKEN`, `APP_ID` and `DOCKERHUB_USER` stay repository-wide: none of them is a
-credential on its own. The OIDC publish jobs are in `release` as well, because npm Trusted
+`GITHUB_TOKEN` and `DOCKERHUB_USER` stay repository-wide secrets: neither is a credential on
+its own. The App's Client ID is not a secret at all: it is public on the App's settings page,
+so it is the repository variable `APP_CLIENT_ID` (read as `vars.APP_CLIENT_ID`) and the
+`actions/create-github-app-token` step takes it as `client-id` (#869). The OIDC publish jobs are in `release` as well, because npm Trusted
 Publishing is bound to that environment name. `tests/unit/workflow_secret_environment.test.js`
 fails if a job uses one of these secrets, or requests `id-token: write`, without the matching
 environment, if a new secret appears without being classified, or if a gated job interpolates

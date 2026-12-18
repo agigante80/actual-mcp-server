@@ -15,6 +15,8 @@
 // #893 adds two rules for ci-cd.yml (checkPublishInstall below): a job that can mint an
 // OIDC token installs without install scripts and restores no package cache, and the job
 // that runs the unit tests holds a read-only token.
+// #869: every actions/create-github-app-token step takes the App's Client ID from the
+// repository variable APP_CLIENT_ID (checkAppTokenClientId below); `app-id` is deprecated.
 // The environments, their policies and the rulesets that protect the trusted
 // refs live in repository settings; docs/explanation/security-and-privacy.md is
 // their versioned record. A new file rather than a case in
@@ -34,7 +36,7 @@ const WORKFLOWS = ['ci-cd.yml', 'dependency-update.yml'];
 
 const SECRET_ENVIRONMENT = { APP_PRIVATE_KEY: 'release', DOCKERHUB_TOKEN: 'docker' };
 const OIDC_ENVIRONMENT = 'release';
-const REPOSITORY_WIDE = new Set(['GITHUB_TOKEN', 'APP_ID', 'DOCKERHUB_USER']);
+const REPOSITORY_WIDE = new Set(['GITHUB_TOKEN', 'DOCKERHUB_USER']);
 // Any expression that reads a dispatch input, in any form: `inputs.x`,
 // `github.event.inputs.x`, `inputs['x']`, or wrapped (`inputs.x || ''`,
 // `format('{0}', inputs.x)`). An `if:` is not a script and may read inputs.
@@ -191,6 +193,25 @@ export function checkPublishInstall(doc) {
   }
   if (!same(doc.jobs?.test?.permissions, { contents: 'read' })) {
     messages.push('job test must hold contents: read and nothing else');
+  }
+  return messages;
+}
+
+// #869: parsed YAML, so a commented-out `# app-id:` line or an adjacent step cannot satisfy it.
+const APP_TOKEN_ACTION = 'actions/create-github-app-token';
+const CLIENT_ID_EXPRESSION = '${{ vars.APP_CLIENT_ID }}';
+export function checkAppTokenClientId(doc, file) {
+  const messages = [];
+  for (const [id, job] of Object.entries(doc.jobs || {})) {
+    for (const [index, step] of (job.steps || []).entries()) {
+      if (!String(step.uses ?? '').startsWith(`${APP_TOKEN_ACTION}@`)) continue;
+      const where = `${file} job ${id} step ${step.name ?? step.id ?? index}`;
+      const input = step.with || {};
+      if ('app-id' in input) messages.push(`${where} uses the deprecated app-id input: use client-id`);
+      if (input['client-id'] !== CLIENT_ID_EXPRESSION) {
+        messages.push(`${where} must set client-id to ${CLIENT_ID_EXPRESSION}`);
+      }
+    }
   }
   return messages;
 }
@@ -553,6 +574,74 @@ publishNegative('an actions/cache/restore step', ({ steps }) => { steps.push({ u
 publishNegative('the test job without a permissions block', ({ jobs }) => { delete jobs.test.permissions; }, [TEST_SCOPE]);
 publishNegative('the test job with packages: write', ({ jobs }) => { jobs.test.permissions = { contents: 'read', packages: 'write' }; }, [TEST_SCOPE]);
 publishNegative('the test job with contents: write', ({ jobs }) => { jobs.test.permissions = { contents: 'write' }; }, [TEST_SCOPE]);
+
+// #869
+const TOKEN_STEP = 'dependency-update.yml job release-update step Generate GitHub App token';
+const USES_APP_ID = `${TOKEN_STEP} uses the deprecated app-id input: use client-id`;
+const NEEDS_CLIENT_ID = `${TOKEN_STEP} must set client-id to \${{ vars.APP_CLIENT_ID }}`;
+const tokenStep = (doc) => doc.jobs[RELEASE].steps.find((s) => String(s.uses ?? '').startsWith('actions/create-github-app-token@'));
+
+check('every create-github-app-token step uses client-id from vars.APP_CLIENT_ID', () => {
+  let seen = 0;
+  for (const f of WORKFLOWS) {
+    const doc = load(f);
+    for (const job of Object.values(doc.jobs)) seen += (job.steps || []).filter((s) => String(s.uses ?? '').startsWith('actions/create-github-app-token@')).length;
+    const messages = checkAppTokenClientId(doc, f);
+    if (messages.length) throw new Error(JSON.stringify(messages));
+  }
+  if (seen !== 1) throw new Error(`expected exactly one token step, found ${seen}`);
+  return true;
+});
+check('refused: a token step with app-id', () => {
+  const doc = load(UPDATER);
+  tokenStep(doc).with['app-id'] = '${{ secrets.APP_ID }}';
+  return same(checkAppTokenClientId(doc, UPDATER), [USES_APP_ID]);
+});
+check('refused: app-id instead of client-id', () => {
+  const doc = load(UPDATER);
+  const step = tokenStep(doc);
+  step.with['app-id'] = '${{ secrets.APP_ID }}';
+  delete step.with['client-id'];
+  return same(checkAppTokenClientId(doc, UPDATER), [USES_APP_ID, NEEDS_CLIENT_ID]);
+});
+check('refused: a token step without client-id', () => {
+  const doc = load(UPDATER);
+  delete tokenStep(doc).with['client-id'];
+  return same(checkAppTokenClientId(doc, UPDATER), [NEEDS_CLIENT_ID]);
+});
+check('refused: client-id read from a secret', () => {
+  const doc = load(UPDATER);
+  tokenStep(doc).with['client-id'] = '${{ secrets.APP_CLIENT_ID }}';
+  return same(checkAppTokenClientId(doc, UPDATER), [NEEDS_CLIENT_ID]);
+});
+check('a commented-out app-id line is ignored by the parsed check', () => {
+  const fixture = [
+    'jobs:',
+    '  j:',
+    '    steps:',
+    '      - name: Mint',
+    '        uses: actions/create-github-app-token@v3',
+    '        with:',
+    '          # app-id: ${{ secrets.APP_ID }}',
+    '          client-id: ${{ vars.APP_CLIENT_ID }}',
+  ].join('\n');
+  return same(checkAppTokenClientId(parse(fixture), 'fixture.yml'), []);
+});
+check('an adjacent step with client-id does not satisfy a token step without it', () => {
+  const fixture = [
+    'jobs:',
+    '  j:',
+    '    steps:',
+    '      - name: Other',
+    '        with:',
+    '          client-id: ${{ vars.APP_CLIENT_ID }}',
+    '      - name: Mint',
+    '        uses: actions/create-github-app-token@v3',
+    '        with:',
+    '          private-key: x',
+  ].join('\n');
+  return same(checkAppTokenClientId(parse(fixture), 'fixture.yml'), ['fixture.yml job j step Mint must set client-id to ${{ vars.APP_CLIENT_ID }}']);
+});
 
 if (failures) {
   console.error(`\n${failures} check(s) failed`);
