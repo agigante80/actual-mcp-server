@@ -27,6 +27,7 @@ import { spawnSync } from 'child_process';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { parse } from 'yaml';
+import { effectivePermissions } from './helpers/workflow-permissions.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOWS = ['ci-cd.yml', 'dependency-update.yml'];
@@ -124,7 +125,7 @@ export function checkTrustSplit(doc) {
       messages.push('release job must not run npm, npx, node_modules code or setup-node (#863)');
     }
     if (thirdParty) {
-      const granted = job.permissions ?? doc.permissions;
+      const granted = effectivePermissions(job, doc);
       // No block at all means the repository default, which this file cannot see.
       const readOnly = granted && typeof granted === 'object'
         ? !Object.values(granted).includes('write') : granted === 'read-all';
@@ -167,7 +168,7 @@ const PUBLISH_COMMANDS = [
 export function checkPublishInstall(doc) {
   const messages = [];
   for (const [id, job] of Object.entries(doc.jobs || {})) {
-    if (!requestsIdToken(job.permissions ?? doc.permissions)) continue;
+    if (!requestsIdToken(effectivePermissions(job, doc))) continue;
     const steps = job.steps || [];
     const script = (s) => String(s.run ?? '').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n').replace(/\\\n/g, ' ');
     // One command per entry: command substitutions are split out, then plain `echo` text is skipped.

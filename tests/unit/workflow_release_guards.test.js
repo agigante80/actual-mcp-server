@@ -1416,7 +1416,7 @@ check('NEGATIVE (n): each liveness invariant fails on its counter-fixture', () =
   assert.notStrictEqual(noContents, cicd, 'fixture must change the file');
   assert.strictEqual(livenessPermissionsExact(noContents), false, 'dropping contents: read must fail (n1)');
 
-  const topLevel = cicd.replace('  contents: write\n  packages: write', '  contents: write\n  issues: write\n  packages: write');
+  const topLevel = cicd.replace('permissions:\n  contents: read\n', 'permissions:\n  contents: read\n  issues: write\n');
   assert.notStrictEqual(topLevel, cicd, 'fixture must change the file');
   assert.strictEqual(onlyLivenessHoldsIssuesWrite(topLevel), false, 'a top-level grant must fail (n2)');
 
