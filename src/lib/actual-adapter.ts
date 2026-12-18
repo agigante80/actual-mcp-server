@@ -1940,7 +1940,7 @@ async function processWriteQueue() {
               // #909: authoritative check, after the load, with nothing awaited before runAbandonable.
               // A switch can commit while this op waits on the load above (the lock-free no-op
               // branch of switchBudget does not queue behind the drain). Accepted: one wasted load.
-              if (budgetChangedSinceEnqueue(entry)) {
+              if (budgetChangedSinceEnqueue(entry) || loadedFileDiffersFromPin(entry)) {
                 throw new ConflictRefusal(BUDGET_CHANGED_BEFORE_WRITE);
               }
               // #407: an operation may carry its OWN bound. Only a budget import does today, and
@@ -2173,21 +2173,62 @@ function budgetChangedSinceEnqueue(entry: WriteOperation<any>): boolean {
   return before === 'unresolved' || !sameBudget(before, now);
 }
 
+/**
+ * #909: the selection can match the pin while the FILE loaded is another one (the loader picked B
+ * after a sibling moved the shared preference, then a lock-free switch restored A while B loaded).
+ * Refuse when the loaded budget is not the pinned one. Only for a concrete pin, and only when a
+ * budget is recorded as loaded (tests that skip api init record none).
+ */
+function loadedFileDiffersFromPin(entry: WriteOperation<any>): boolean {
+  const pin = entry.budgetAtEnqueue;
+  if (!pin || pin === 'unresolved' || _skipApiInitForTests) return false;
+  const loaded = getLoadedBudgetSyncId();
+  return loaded !== null && loaded !== pin.syncId;
+}
+
 function queueWriteOperation<T>(
   operation: () => Promise<T>,
   options?: { preservesListings?: readonly DrainListingKind[]; timeoutMs?: number; budgetIndependent?: boolean },
 ): Promise<T> {
-  // ACL enforcement at the write-queue entry (#156). Failing here means the
-  // op is never enqueued and no upstream resource is touched.
-  _enforceBudgetAcl();
-
   // #909 (M1): a switch of this session that is still in flight decides which budget this write
   // was issued against. Wait for it here, holding no lock, then enqueue pinned to its target.
   const pending = !options?.budgetIndependent ? pendingSwitches.get(_resolveSessionId() ?? '') : undefined;
-  if (pending) {
-    return pending.settled.then(() => enqueueWrite(operation, options, pending.target));
+  if (!pending) {
+    // ACL enforcement at the write-queue entry (#156). Failing here means the
+    // op is never enqueued and no upstream resource is touched.
+    _enforceBudgetAcl();
+    return enqueueWrite(operation, options);
   }
-  return enqueueWrite(operation, options);
+  // The wait is bounded from the write's issue time by the knob that bounds a write that never
+  // starts (ACTUAL_OP_TIMEOUT_MS, <= 0 disabled), and on expiry the continuation below can no
+  // longer enqueue: a switch stuck behind a bank sync must not leave the write to run long after
+  // the client gave up. The expiry error is the residency one (no "timed out" substring, so it
+  // never drops a healthy pool connection): the operation never ran.
+  const limitMs = config.ACTUAL_OP_TIMEOUT_MS;
+  return new Promise<T>((resolve, reject) => {
+    let expired = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (Number.isFinite(limitMs) && limitMs > 0) {
+      timer = setTimeout(() => {
+        expired = true;
+        logger.error(`[WRITE QUEUE] Write waited ${limitMs}ms for a pending budget switch; rejecting it (#909)`);
+        reject(new Error(
+          `Write operation was not dispatched within ${limitMs}ms ` +
+          '(write-queue stall, ACTUAL_OP_TIMEOUT_MS). The operation never ran and no data was modified.',
+        ));
+      }, limitMs);
+      timer.unref?.();
+    }
+    pending.settled.then(() => {
+      if (expired) return;
+      if (timer) clearTimeout(timer);
+      // ACL against the budget the session is on once the switch has settled (its target when it
+      // committed). Checking before the switch would resolve the OLD selection, which can refuse
+      // a caller whose allow-list holds only the target. Still before queue insertion.
+      _enforceBudgetAcl();
+      return enqueueWrite(operation, options, pending.target).then(resolve, reject);
+    }).catch(reject);
+  });
 }
 
 function enqueueWrite<T>(

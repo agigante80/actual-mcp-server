@@ -219,7 +219,7 @@ A queued write is now answered after the batch's server sync. When that sync fai
 
 ## A write issued before a budget switch is refused if the switch lands first (#909)
 
-A client that sends a write and then switches budget on the same session without waiting for the write's reply used to have the write applied to the budget it switched to. The write is now refused with `The active budget changed after this write was issued and before it ran, so it was not applied.` and nothing is written. Check which budget is active and send the write again if it is still wanted. Clients that wait for each reply are unaffected (ADR 0011).
+A client that sends a write and then switches budget on the same session without waiting for the write's reply used to have the write applied to the budget it switched to. The write is now refused with `The active budget changed after this write was issued and before it ran, so it was not applied.` and nothing is written. Check which budget is active and send the write again if it is still wanted. Clients that wait for each reply are unaffected (ADR 0011). The rule is: a write is refused when the budget it resolves to differs from the one it was issued against at a check just before it runs. A switch from A to B and back to A before the write runs therefore does not refuse it (it runs on A), and switching to the budget already selected refuses nothing. `actual_budgets_import` is excluded: it creates a new budget, does not wait for a pending switch and is never refused for a budget change.
 
 ## Related
 
