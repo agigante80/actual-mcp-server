@@ -739,6 +739,8 @@ DEFAULT_CONCURRENCY_LIMIT = 5   // max simultaneous API calls
 // Configurable via ACTUAL_API_CONCURRENCY env var
 ```
 
+**Write queue replies (#908, ADR 0010).** Writes that go through `queueWriteOperation` are batched and run one after another inside one api lock. A write is answered only after the batch's trailing `api.sync()` has settled, not when its own operation ends. When that sync fails, the write still resolves with its result (it was applied locally) and the fixed warning text is pushed onto the per-call `writeWarnings` array in the request store; `executeToolCall` appends it once as a trailing `Warning: ` content item. A sync failure of the outgoing budget at a mid-batch budget switch flags the writes held at that point the same way. A write whose own operation failed still rejects with its own error.
+
 ---
 
 ## Performance & Reliability
